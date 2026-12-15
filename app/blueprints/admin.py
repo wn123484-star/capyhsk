@@ -1,5 +1,7 @@
 from datetime import date, datetime, timezone
-from flask import Blueprint, render_template, request, redirect, url_for, flash
+from pathlib import Path
+import sqlite3
+from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, send_file
 from flask_login import login_required, current_user
 from sqlalchemy import func
 from app.extensions import db
@@ -8,9 +10,24 @@ from app.models.curriculum import Course, Lesson, VocabWord, DailyActivity
 from app.models.community import Feedback, Notification
 from app.services.auth_service import AuthService
 from app.utils.decorators import admin_required
-from app.utils.uploads import save_uploaded_file
+from app.utils.uploads import save_uploaded_file, delete_uploaded_file
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
+
+
+def _active_admin_count() -> int:
+    return User.query.filter_by(role="admin", is_active=True).count()
+
+
+def _sanitize_notif_link(raw_url: str | None) -> str | None:
+    url = (raw_url or "").strip()
+    if not url:
+        return None
+    if url.startswith("/") and not url.startswith("//"):
+        return url
+    if url.startswith("https://") or url.startswith("http://"):
+        return url
+    return None
 
 
 @admin_bp.route("/")
@@ -26,7 +43,12 @@ def dashboard():
         query = query.filter_by(role=role_filter)
     users = query.order_by(User.role.asc(), User.created_at.desc()).all()
     if q:
-        users = [u for u in users if q in u.email.lower() or q in (u.full_name or "").lower()]
+        users = [
+            u for u in users
+            if q in u.email.lower()
+            or q in (u.full_name or "").lower()
+            or q in (u.google_email or "").lower()
+        ]
 
     fb_query = Feedback.query
     if fb_status in ("pending", "reviewing", "resolved"):
@@ -62,12 +84,42 @@ def dashboard():
     )
 
 
+@admin_bp.route("/backup-db")
+@login_required
+@admin_required
+def backup_database():
+    uri = current_app.config.get("SQLALCHEMY_DATABASE_URI", "")
+    if not uri.startswith("sqlite:///"):
+        flash("Tính năng tải tệp .db chỉ áp dụng khi chạy SQLite.", "warning")
+        return redirect(url_for("admin.dashboard"))
+
+    src_path = Path(uri.replace("sqlite:///", "", 1))
+    if not src_path.exists():
+        flash("Không tìm thấy tệp cơ sở dữ liệu SQLite.", "danger")
+        return redirect(url_for("admin.dashboard"))
+
+    backups_dir = Path(current_app.root_path).parent / "backups"
+    backups_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    dest_path = backups_dir / f"capyhsk_backup_{stamp}.db"
+
+    src_conn = sqlite3.connect(str(src_path))
+    dst_conn = sqlite3.connect(str(dest_path))
+    try:
+        src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+
+    return send_file(dest_path, as_attachment=True, download_name=dest_path.name)
+
+
 @admin_bp.route("/users/create", methods=["POST"])
 @login_required
 @admin_required
 def create_user():
     email = AuthService.normalize_email(request.form.get("email", ""))
-    full_name = (request.form.get("full_name") or "").strip() or email.split("@")[0]
+    full_name = (request.form.get("full_name") or "").strip()[:120] or email.split("@")[0]
     password = request.form.get("password", "")
     role = request.form.get("role", "member")
     role = role if role in ("admin", "member") else "member"
@@ -95,6 +147,9 @@ def toggle_role(user_id: int):
     if target.id == current_user.id:
         flash("Không thể tự đổi quyền của chính mình.", "warning")
         return redirect(url_for("admin.dashboard"))
+    if target.is_admin and target.is_active and _active_admin_count() <= 1:
+        flash("Không thể hạ quyền Quản trị viên hoạt động cuối cùng.", "danger")
+        return redirect(url_for("admin.dashboard"))
     target.role = "member" if target.is_admin else "admin"
     db.session.commit()
     flash(f"Đã đổi vai trò {target.email} thành '{target.role}'.", "success")
@@ -108,6 +163,9 @@ def toggle_active(user_id: int):
     target = db.get_or_404(User, user_id)
     if target.id == current_user.id:
         flash("Không thể tự khóa tài khoản đang đăng nhập.", "warning")
+        return redirect(url_for("admin.dashboard"))
+    if target.is_admin and target.is_active and _active_admin_count() <= 1:
+        flash("Không thể khóa Quản trị viên hoạt động cuối cùng.", "danger")
         return redirect(url_for("admin.dashboard"))
     target.is_active = not bool(target.is_active)
     db.session.commit()
@@ -130,6 +188,16 @@ def reset_password(user_id: int):
     return redirect(url_for("admin.dashboard"))
 
 
+@admin_bp.route("/users/<int:user_id>/unlink-google", methods=["POST"])
+@login_required
+@admin_required
+def admin_unlink_google(user_id: int):
+    target = db.get_or_404(User, user_id)
+    ok, msg = AuthService.unlink_google(target, force_by_admin=True)
+    flash(msg, "info" if ok else "warning")
+    return redirect(url_for("admin.dashboard"))
+
+
 @admin_bp.route("/users/<int:user_id>/delete", methods=["POST"])
 @login_required
 @admin_required
@@ -138,6 +206,11 @@ def delete_user(user_id: int):
     if target.id == current_user.id:
         flash("Không thể tự xóa tài khoản đang đăng nhập.", "warning")
         return redirect(url_for("admin.dashboard"))
+    if target.is_admin and target.is_active and _active_admin_count() <= 1:
+        flash("Không thể xóa Quản trị viên hoạt động cuối cùng.", "danger")
+        return redirect(url_for("admin.dashboard"))
+    for fb in target.feedbacks.all():
+        delete_uploaded_file(fb.attachment_path)
     email = target.email
     db.session.delete(target)
     db.session.commit()
@@ -151,7 +224,7 @@ def delete_user(user_id: int):
 def send_notification():
     title = (request.form.get("title") or "").strip()
     content = (request.form.get("content") or "").strip()
-    link_url = (request.form.get("link_url") or "").strip() or None
+    link_url = _sanitize_notif_link(request.form.get("link_url"))
     target_val = (request.form.get("target_user") or "all").strip()
 
     if not title or not content:

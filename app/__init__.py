@@ -1,5 +1,6 @@
 from pathlib import Path
-from flask import Flask, render_template, request, jsonify, send_from_directory
+import secrets
+from flask import Flask, render_template, request, jsonify, send_from_directory, session, abort
 from flask_login import current_user
 from sqlalchemy import event, inspect, text
 from sqlalchemy.engine import Engine
@@ -9,10 +10,13 @@ from app.extensions import db, login_manager, oauth
 
 
 @event.listens_for(Engine, "connect")
-def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
+def _configure_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
     if dbapi_connection.__class__.__module__.startswith("sqlite3"):
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA busy_timeout=5000")
         cursor.close()
 
 
@@ -23,6 +27,7 @@ def _auto_migrate_sqlite_schema() -> None:
         "users": [
             ("role", "VARCHAR(20) NOT NULL DEFAULT 'member'"),
             ("is_active", "BOOLEAN NOT NULL DEFAULT 1"),
+            ("google_email", "VARCHAR(160)"),
             ("last_login_at", "DATETIME"),
             ("xp", "INTEGER NOT NULL DEFAULT 0"),
             ("daily_goal", "INTEGER NOT NULL DEFAULT 15"),
@@ -64,6 +69,8 @@ def _auto_migrate_sqlite_schema() -> None:
         "daily_activities": [
             ("correct_answers", "INTEGER NOT NULL DEFAULT 0"),
             ("xp_earned", "INTEGER NOT NULL DEFAULT 0"),
+            ("checked_in", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("checked_in_at", "DATETIME"),
         ],
     }
     changed = False
@@ -102,11 +109,29 @@ def _ensure_admin_account(app: Flask) -> None:
         db.session.commit()
 
 
+def _get_csrf_token() -> str:
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    return token
+
+
 def _register_error_handlers(app: Flask) -> None:
     def _respond(status_code: int, title: str, message: str, icon: str, hint: str):
         if request.path.startswith("/api/"):
             return jsonify({"ok": False, "code": status_code, "error": title, "message": message}), status_code
         return render_template("errors/error.html", code=status_code, title=title, message=message, icon=icon, hint=hint), status_code
+
+    @app.errorhandler(400)
+    def bad_request_error(_err):
+        return _respond(
+            400,
+            "Yêu cầu không hợp lệ hoặc phiên đã hết hạn",
+            "Mã bảo mật phiên làm việc không khớp hoặc dữ liệu gửi lên bị thiếu.",
+            "bi-shield-exclamation",
+            "Hãy tải lại trang rồi thực hiện lại thao tác vừa rồi.",
+        )
 
     @app.errorhandler(403)
     def forbidden_error(_err):
@@ -180,6 +205,14 @@ def create_app(config_class=Config) -> Flask:
         except (TypeError, ValueError):
             return None
 
+    @app.before_request
+    def _csrf_protect():
+        if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+            expected = session.get("_csrf_token")
+            sent = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
+            if not expected or not sent or not secrets.compare_digest(str(expected), str(sent)):
+                abort(400)
+
     @app.route("/health")
     def health_check():
         return jsonify({"status": "ok", "app": app.config.get("APP_NAME", "CapyHSK")})
@@ -189,9 +222,9 @@ def create_app(config_class=Config) -> Flask:
         static_root = Path(app.static_folder)
         for rel in (
             "icons/brand/favicon.ico",
-            "icons/brand/mascot-logo.png",
-            "icons/brand/mascot-logo.webp",
             "icons/brand/favicon.svg",
+            "icons/brand/mascot-logo.webp",
+            "icons/brand/mascot-logo.png",
         ):
             target = static_root / rel
             if target.exists():
@@ -203,8 +236,8 @@ def create_app(config_class=Config) -> Flask:
         static_root = Path(app.static_folder)
         mascot_file = None
         for candidate in (
-            "icons/brand/mascot-logo.png",
             "icons/brand/mascot-logo.webp",
+            "icons/brand/mascot-logo.png",
             "icons/brand/mascot-logo.svg",
             "icons/brand/favicon.svg",
         ):
@@ -215,6 +248,8 @@ def create_app(config_class=Config) -> Flask:
         favicon_file = mascot_file
         if (static_root / "icons/brand/favicon.ico").exists():
             favicon_file = "icons/brand/favicon.ico"
+        elif (static_root / "icons/brand/favicon.svg").exists() and mascot_file and (static_root / mascot_file).stat().st_size > 400_000:
+            favicon_file = "icons/brand/favicon.svg"
 
         favicon_mime = "image/svg+xml"
         if favicon_file:
@@ -241,6 +276,7 @@ def create_app(config_class=Config) -> Flask:
 
         return {
             "app_name": app.config.get("APP_NAME", "CapyHSK"),
+            "csrf_token": _get_csrf_token(),
             "mascot_file": mascot_file,
             "favicon_file": favicon_file,
             "favicon_mime": favicon_mime,

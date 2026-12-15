@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app
+from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, session
 from flask_login import login_user, logout_user, login_required, current_user
 from app.extensions import db, oauth
 from app.services.auth_service import AuthService
@@ -31,7 +31,10 @@ def login():
         else:
             login_user(user, remember=True)
             flash(f"Chào mừng {user.full_name} quay lại!", "success")
-            return redirect(request.args.get("next") or url_for("main.index"))
+            next_url = request.args.get("next")
+            if AuthService.is_safe_next_url(next_url):
+                return redirect(next_url)
+            return redirect(url_for("main.index"))
     return render_template("login.html", google_enabled=_is_google_configured())
 
 
@@ -63,25 +66,60 @@ def google_login():
     if not _is_google_configured():
         flash("Chưa cấu hình GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET trong tệp .env.", "warning")
         return redirect(url_for("auth.login"))
+    session["oauth_intent"] = "login"
     return oauth.google.authorize_redirect(url_for("auth.google_callback", _external=True))
+
+
+@auth_bp.route("/profile/link-google")
+@login_required
+def link_google():
+    if not _is_google_configured():
+        flash("Chưa cấu hình GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET trong tệp .env.", "warning")
+        return redirect(url_for("auth.profile"))
+    session["oauth_intent"] = "link"
+    return oauth.google.authorize_redirect(
+        url_for("auth.google_callback", _external=True),
+        prompt="select_account",
+    )
 
 
 @auth_bp.route("/auth/google/callback")
 def google_callback():
     if not _is_google_configured():
         return redirect(url_for("auth.login"))
+
+    intent = session.pop("oauth_intent", "login")
     try:
         token = oauth.google.authorize_access_token()
         userinfo = token.get("userinfo") or oauth.google.userinfo()
     except Exception as exc:
-        flash(f"Đăng nhập Google thất bại: {exc}", "danger")
-        return redirect(url_for("auth.login"))
+        flash(f"Xác thực Google thất bại: {exc}", "danger")
+        return redirect(url_for("auth.profile") if intent == "link" and current_user.is_authenticated else url_for("auth.login"))
 
+    google_id = userinfo.get("sub", "")
+    google_email = userinfo.get("email", "")
+    email_verified = bool(userinfo.get("email_verified", True))
+    google_name = userinfo.get("name", "")
+    google_avatar = userinfo.get("picture")
+
+    # Nhanh 1: Dang dang nhap san (Admin hoac hoc vien) -> Lien ket truc tiep vao tai khoan hien tai
+    if intent == "link" and current_user.is_authenticated:
+        ok, msg = AuthService.link_google_to_user(
+            user=current_user,
+            google_id=google_id,
+            google_email=google_email,
+            avatar_url=google_avatar,
+        )
+        flash(msg, "success" if ok else "danger")
+        return redirect(url_for("auth.profile"))
+
+    # Nhanh 2: Dang nhap / Dang ky tu trang Login
     user, err, linked = AuthService.login_or_link_google(
-        google_id=userinfo.get("sub", ""),
-        email=userinfo.get("email", ""),
-        full_name=userinfo.get("name", ""),
-        avatar_url=userinfo.get("picture"),
+        google_id=google_id,
+        email=google_email,
+        full_name=google_name,
+        avatar_url=google_avatar,
+        email_verified=email_verified,
     )
     if err:
         flash(err, "danger")
@@ -99,14 +137,19 @@ def google_callback():
 @login_required
 def profile():
     if request.method == "POST":
-        if request.form.get("form_type") == "settings":
-            full_name = (request.form.get("full_name") or "").strip()
-            if full_name:
-                current_user.full_name = full_name
+        form_type = request.form.get("form_type", "password")
+        if form_type == "settings":
+            full_name = (request.form.get("full_name") or "").strip()[:120]
+            if len(full_name) < 2:
+                flash("Tên hiển thị cần tối thiểu 2 ký tự.", "danger")
+                return redirect(url_for("auth.profile"))
+            current_user.full_name = full_name
             current_user.daily_goal = min(200, max(5, request.form.get("daily_goal", type=int) or 15))
             current_user.sound_enabled = request.form.get("sound_enabled") == "on"
+            if request.form.get("clear_avatar") == "on":
+                current_user.avatar_url = None
             db.session.commit()
-            flash("Đã lưu cài đặt hồ sơ.", "success")
+            flash("Đã lưu tên hiển thị và cài đặt cá nhân.", "success")
         else:
             new_pw = request.form.get("new_password", "")
             if new_pw != request.form.get("confirm_password", ""):

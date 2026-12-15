@@ -60,7 +60,7 @@
                 <div class="muted-small">{{ fb.created_at.strftime("%H:%M %d/%m/%Y") if fb.created_at else "" }}{% if fb.lesson %} • Bài {{ fb.lesson.lesson_number }}{% endif %}</div>
                 <p style="margin:6px 0; font-size:0.88rem;">{{ fb.message }}</p>
                 {% if fb.attachment_path %}
-                <a href="{{ url_for('static', filename=fb.attachment_path) }}" target="_blank" class="cat-mini-tag">
+                <a href="{{ url_for('community.download_feedback_attachment', fb_id=fb.id) }}" target="_blank" class="cat-mini-tag">
                     <i class="bi bi-paperclip"></i> {{ fb.attachment_name }}
                 </a>
                 {% endif %}

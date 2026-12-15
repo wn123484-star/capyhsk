@@ -3,10 +3,14 @@
 
 {% block content %}
 <div class="page-header-row">
-    <div><h1>Lộ trình &amp; Bộ từ vựng</h1><p class="muted-text">Chọn khóa học hoặc bài học cụ thể để luyện viết nét và ôn tập SRS.</p></div>
+    <div><h1>Lộ trình &amp; Bộ từ vựng</h1><p class="muted-text">Chọn bài học cụ thể để luyện viết nét, ghép câu HSK 3 và ôn tập SRS.</p></div>
     <div class="header-action-group">
+        <div class="layout-switch-group">
+            <button type="button" class="mini-pill active" id="btnLayoutWaterfall" onclick="setRoadmapLayout('waterfall')"><i class="bi bi-columns-gap"></i> Thác nước</button>
+            <button type="button" class="mini-pill" id="btnLayoutGrid" onclick="setRoadmapLayout('grid')"><i class="bi bi-grid-3x3-gap"></i> Lưới đều</button>
+        </div>
         {% if current_user.is_authenticated and current_user.is_admin %}<a href="{{ url_for('manage.index') }}" class="btn-outline"><i class="bi bi-database-fill-gear"></i> Quản lý học liệu</a>{% endif %}
-        <a href="{{ url_for('practice.write_studio') }}" class="btn-primary"><i class="bi bi-vector-pen"></i> Luyện viết</a>
+        <a href="{{ url_for('practice.write_studio', scope='unmastered') }}" class="btn-primary"><i class="bi bi-vector-pen"></i> Luyện viết</a>
     </div>
 </div>
 
@@ -18,22 +22,29 @@
 {% endif %}
 
 {% if stats.lesson_cards %}
-<div class="lesson-grid-view">
+<div class="roadmap-cards-container waterfall-grid">
     {% for item in stats.lesson_cards %}
     {% set ls = item.lesson %}
-    <article class="vocapy-course-card">
+    <article class="vocapy-course-card waterfall-card accent-lv-{{ ls.difficulty }}">
         <a href="{{ url_for('main.lesson_detail', lesson_id=ls.id) }}" class="course-card-main">
-            <div class="course-card-top"><span class="lesson-num-chip">Bài {{ ls.lesson_number }}</span><span class="cat-mini-tag">{{ ls.course.title if ls.course else ls.category }}</span></div>
+            <div class="course-card-top">
+                <span class="lesson-num-chip">Bài {{ ls.lesson_number }}</span>
+                <span class="progress-mini-chip">{{ item.progress_pct }}%</span>
+            </div>
             <h4 class="course-title">{{ ls.title_zh }}</h4>
             <div class="course-py">{{ ls.title_pinyin }}</div>
             <div class="course-sub">{{ ls.title_vi }}</div>
             {% if ls.grammar_focus %}<div class="course-grammar"><i class="bi bi-pin-angle-fill"></i> {{ ls.grammar_focus }}</div>{% endif %}
-            <div class="course-set-chip"><i class="bi bi-card-list"></i> {{ item.word_count }} từ • Thuộc {{ item.progress_pct }}%</div>
+            <div class="card-meta-chips">
+                <span class="course-set-chip"><i class="bi bi-card-list"></i> {{ item.word_count }} từ</span>
+                {% if item.grammar_count > 0 %}<span class="course-set-chip"><i class="bi bi-diagram-3"></i> {{ item.grammar_count }} NP</span>{% endif %}
+                {% if item.dialogue_count > 0 %}<span class="course-set-chip"><i class="bi bi-chat-quote"></i> {{ item.dialogue_count }} BK</span>{% endif %}
+            </div>
             <div class="diff-row"><span>Độ khó</span><div class="diff-bar"><div class="diff-fill diff-lv-{{ ls.difficulty }}" style="width: {{ ls.difficulty * 20 }}%"></div></div><strong class="diff-num">{{ ls.difficulty }}/5</strong></div>
         </a>
         <div class="course-card-footer">
             <a href="{{ url_for('main.lesson_detail', lesson_id=ls.id) }}" class="btn-card-sub">Chi tiết</a>
-            <a href="{{ url_for('practice.write_studio', lesson_id=ls.id) }}" class="btn-card-write"><i class="bi bi-vector-pen"></i> Viết nét</a>
+            <a href="{{ url_for('practice.write_studio', lesson_id=ls.id, scope='unmastered') }}" class="btn-card-write"><i class="bi bi-vector-pen"></i> Viết nét</a>
         </div>
     </article>
     {% endfor %}

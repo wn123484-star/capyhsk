@@ -1,8 +1,8 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, abort
+from flask import Blueprint, render_template, request, redirect, url_for, flash, abort, jsonify
 from flask_login import current_user, login_required
 from app.extensions import db
 from app.models.user import User
-from app.models.curriculum import Lesson, VocabWord, GrammarPoint, DialogueLine, LessonMaterial
+from app.models.curriculum import Lesson, VocabWord, GrammarPoint, DialogueLine, LessonMaterial, UserLessonNote
 from app.services.study_service import StudyService
 
 main_bp = Blueprint("main", __name__)
@@ -37,9 +37,8 @@ def lesson_detail(lesson_id: int):
     grammars = lesson.grammar_points.order_by(GrammarPoint.sort_order.asc(), GrammarPoint.id.asc()).all()
     raw_dialogues = lesson.dialogue_lines.order_by(DialogueLine.id.asc()).all()
     materials = lesson.materials.order_by(LessonMaterial.created_at.desc(), LessonMaterial.id.desc()).all()
-    stats = StudyService.get_dashboard_stats(user)
+    pmap = StudyService.get_user_progress_map(uid)
 
-    # Nhom bai khoa thanh tung doan (Bai khoa 1, Bai khoa 2...) giu dung thu tu xuat hien
     dialogue_sections = []
     sec_index: dict[str, int] = {}
     for d in raw_dialogues:
@@ -56,7 +55,6 @@ def lesson_detail(lesson_id: int):
     for sec in dialogue_sections:
         sec["lines"].sort(key=lambda x: (x.sort_order, x.id))
 
-    # Tim bai truoc & bai ke tiep trong cung lo trinh
     sibling_lessons = StudyService.get_visible_lessons(user, course_id=lesson.course_id)
     prev_lesson = None
     next_lesson = None
@@ -68,14 +66,19 @@ def lesson_detail(lesson_id: int):
                 next_lesson = sibling_lessons[idx + 1]
             break
 
-    pmap = stats["progress_map"]
     mastered_in_lesson = sum(1 for w in all_lesson_words if pmap.get(w.id) and pmap[w.id].status == "mastered")
     lesson_progress_pct = round((mastered_in_lesson / len(all_lesson_words)) * 100) if all_lesson_words else 0
 
     quiz_words_json = [
-        {"id": w.id, "hanzi": w.hanzi, "pinyin": w.pinyin, "meaning_vi": w.meaning_vi}
+        {"id": w.id, "hanzi": w.hanzi, "pinyin": w.pinyin, "meaning_vi": w.meaning_vi, "pos": w.pos}
         for w in all_lesson_words
     ]
+
+    user_note = ""
+    if uid:
+        note_row = UserLessonNote.query.filter_by(user_id=uid, lesson_id=lesson.id).first()
+        if note_row:
+            user_note = note_row.content or ""
 
     return render_template(
         "lesson_detail.html",
@@ -91,24 +94,51 @@ def lesson_detail(lesson_id: int):
         prev_lesson=prev_lesson,
         next_lesson=next_lesson,
         quiz_words_json=quiz_words_json,
+        user_note=user_note,
         scope=scope,
         progress_map=pmap,
     )
+
+
+@main_bp.route("/api/checkin", methods=["POST"])
+def api_daily_checkin():
+    if not current_user.is_authenticated:
+        return jsonify({"ok": False, "error": "Vui lòng đăng nhập để điểm danh nhận thưởng Xu & duy trì chuỗi ngày học."}), 401
+    return jsonify(StudyService.perform_daily_checkin(current_user))
+
+
+@main_bp.route("/api/lessons/<int:lesson_id>/note", methods=["POST"])
+@login_required
+def api_save_lesson_note(lesson_id: int):
+    lesson = db.get_or_404(Lesson, lesson_id)
+    if not StudyService.can_access_lesson(current_user, lesson):
+        return jsonify({"ok": False, "error": "Không có quyền truy cập bài học."}), 403
+    payload = request.get_json(silent=True) or {}
+    content = str(payload.get("content") or "")[:4000]
+    row = UserLessonNote.query.filter_by(user_id=current_user.id, lesson_id=lesson.id).first()
+    if not row:
+        row = UserLessonNote(user_id=current_user.id, lesson_id=lesson.id, content=content)
+        db.session.add(row)
+    else:
+        row.content = content
+    db.session.commit()
+    return jsonify({"ok": True})
 
 
 @main_bp.route("/vocabulary")
 def vocabulary():
     user = current_user if current_user.is_authenticated else None
     is_adm = StudyService.is_admin(user)
+    uid = user.id if user else None
     q = (request.args.get("q") or "").strip()
     lesson_filter = request.args.get("lesson_id", type=int)
     scope = request.args.get("scope", "all")
-    words = StudyService.get_visible_words(user.id if user else None, lesson_id=lesson_filter, scope=scope, include_hidden=is_adm)
+    words = StudyService.get_visible_words(uid, lesson_id=lesson_filter, scope=scope, include_hidden=is_adm)
     if q:
         ql = q.lower()
         words = [w for w in words if q in w.hanzi or ql in w.pinyin.lower() or ql in w.meaning_vi.lower()]
     lessons_all = StudyService.get_visible_lessons(user)
-    stats = StudyService.get_dashboard_stats(user)
+    pmap = StudyService.get_user_progress_map(uid)
     return render_template(
         "vocabulary.html",
         words=words,
@@ -116,7 +146,7 @@ def vocabulary():
         selected_lesson=lesson_filter,
         scope=scope,
         q=q,
-        progress_map=stats["progress_map"],
+        progress_map=pmap,
     )
 
 

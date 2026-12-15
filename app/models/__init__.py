@@ -8,6 +8,7 @@ from app.models.curriculum import (
     LessonMaterial,
     UserWordProgress,
     DailyActivity,
+    UserLessonNote,
 )
 from app.models.community import Feedback, Notification
 
@@ -21,6 +22,7 @@ __all__ = [
     "LessonMaterial",
     "UserWordProgress",
     "DailyActivity",
+    "UserLessonNote",
     "Feedback",
     "Notification",
 ]

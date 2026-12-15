@@ -1,17 +1,13 @@
 from flask import Blueprint, render_template, request, jsonify
 from flask_login import current_user
-from app.models.curriculum import UserWordProgress
+from app.models.curriculum import GrammarPoint, UserWordProgress
 from app.services.study_service import StudyService
 
 practice_bp = Blueprint("practice", __name__)
 
 
 def _serialize_words(words, user_id: int | None) -> list[dict]:
-    pmap = {}
-    if user_id:
-        rows = UserWordProgress.query.filter_by(user_id=user_id).all()
-        pmap = {r.word_id: r for r in rows}
-
+    pmap = StudyService.get_user_progress_map(user_id)
     return [
         {
             "id": w.id,
@@ -48,6 +44,33 @@ def write_studio():
         selected_lesson=lesson_id,
         scope=scope,
         initial_word_id=word_id,
+    )
+
+
+@practice_bp.route("/practice/sentences")
+def sentence_practice():
+    lesson_id = request.args.get("lesson_id", type=int)
+    mode = request.args.get("mode", "scramble")
+    user = current_user if current_user.is_authenticated else None
+    is_adm = StudyService.is_admin(user)
+    words = StudyService.get_visible_words(user.id if user else None, lesson_id=lesson_id, scope="all", include_hidden=is_adm)
+    lessons_all = StudyService.get_visible_lessons(user)
+
+    grammar_q = GrammarPoint.query
+    if lesson_id:
+        grammar_q = grammar_q.filter_by(lesson_id=lesson_id)
+    elif lessons_all:
+        grammar_q = grammar_q.filter(GrammarPoint.lesson_id.in_([ls.id for ls in lessons_all]))
+    else:
+        grammar_q = grammar_q.filter(False)
+
+    exercises = StudyService.build_sentence_exercises(words, grammar_q.all())
+    return render_template(
+        "sentence_practice.html",
+        exercises_json=exercises,
+        lessons_all=lessons_all,
+        selected_lesson=lesson_id,
+        initial_mode=mode,
     )
 
 

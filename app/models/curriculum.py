@@ -61,8 +61,8 @@ class Lesson(db.Model):
                 parsed = json.loads(raw)
                 if isinstance(parsed, list):
                     return [str(x).strip() for x in parsed if str(x).strip()]
-            except Exception:
-                pass
+            except (json.JSONDecodeError, TypeError, ValueError):
+                return [line.strip(" -•\t") for line in raw.splitlines() if line.strip(" -•\t")]
         return [line.strip(" -•\t") for line in raw.splitlines() if line.strip(" -•\t")]
 
 
@@ -111,18 +111,18 @@ class GrammarPoint(db.Model):
         if raw:
             try:
                 parsed = json.loads(raw)
-                if isinstance(parsed, list):
-                    for ex in parsed:
-                        if isinstance(ex, dict) and (ex.get("zh") or ex.get("example_zh")):
-                            items.append(
-                                {
-                                    "zh": str(ex.get("zh") or ex.get("example_zh") or "").strip(),
-                                    "pinyin": str(ex.get("pinyin") or ex.get("example_pinyin") or "").strip(),
-                                    "vi": str(ex.get("vi") or ex.get("example_vi") or "").strip(),
-                                }
-                            )
-            except Exception:
-                pass
+            except (json.JSONDecodeError, TypeError, ValueError):
+                parsed = []
+            if isinstance(parsed, list):
+                for ex in parsed:
+                    if isinstance(ex, dict) and (ex.get("zh") or ex.get("example_zh")):
+                        items.append(
+                            {
+                                "zh": str(ex.get("zh") or ex.get("example_zh") or "").strip(),
+                                "pinyin": str(ex.get("pinyin") or ex.get("example_pinyin") or "").strip(),
+                                "vi": str(ex.get("vi") or ex.get("example_vi") or "").strip(),
+                            }
+                        )
         if not items and (self.example_zh or "").strip():
             items.append(
                 {
@@ -196,3 +196,18 @@ class DailyActivity(db.Model):
     correct_answers = db.Column(db.Integer, nullable=False, default=0)
     coins_earned = db.Column(db.Integer, nullable=False, default=0)
     xp_earned = db.Column(db.Integer, nullable=False, default=0)
+    checked_in = db.Column(db.Boolean, nullable=False, default=False)
+    checked_in_at = db.Column(db.DateTime, nullable=True)
+
+
+class UserLessonNote(db.Model):
+    __tablename__ = "user_lesson_notes"
+    __table_args__ = (
+        db.UniqueConstraint("user_id", "lesson_id", name="uq_user_lesson_note"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    lesson_id = db.Column(db.Integer, db.ForeignKey("lessons.id", ondelete="CASCADE"), nullable=False, index=True)
+    content = db.Column(db.Text, nullable=False, default="")
+    updated_at = db.Column(db.DateTime, default=_utc_now_naive, onupdate=_utc_now_naive)

@@ -5,7 +5,7 @@ from app.extensions import db
 from app.models.curriculum import Course, Lesson, VocabWord, GrammarPoint, DialogueLine, LessonMaterial
 from app.services.study_service import StudyService
 from app.utils.decorators import admin_required
-from app.utils.uploads import save_uploaded_file
+from app.utils.uploads import save_uploaded_file, delete_uploaded_file
 
 manage_bp = Blueprint("manage", __name__, url_prefix="/manage")
 
@@ -62,6 +62,20 @@ def toggle_course_publish(course_id: int):
     course.is_published = not bool(course.is_published)
     db.session.commit()
     flash(f"Khóa học '{course.title}' đã chuyển sang {'Công khai' if course.is_published else 'Đang ẩn'}.", "info")
+    return redirect(url_for("manage.index"))
+
+
+@manage_bp.route("/courses/<int:course_id>/edit", methods=["POST"])
+@login_required
+@admin_required
+def edit_course(course_id: int):
+    course = db.get_or_404(Course, course_id)
+    course.title = (request.form.get("title") or course.title).strip()
+    course.language = (request.form.get("language") or course.language).strip()
+    course.level_label = (request.form.get("level_label") or course.level_label).strip()
+    course.description = (request.form.get("description") or "").strip()
+    db.session.commit()
+    flash(f"Đã cập nhật khóa học '{course.title}'.", "success")
     return redirect(url_for("manage.index"))
 
 
@@ -221,6 +235,41 @@ def add_grammar(lesson_id: int):
     return redirect(url_for("manage.lesson_builder", lesson_id=lesson.id))
 
 
+@manage_bp.route("/grammar/<int:gid>/edit", methods=["POST"])
+@login_required
+@admin_required
+def edit_grammar(gid: int):
+    gp = db.get_or_404(GrammarPoint, gid)
+    gp.title = (request.form.get("title") or gp.title).strip()
+    gp.sort_order = request.form.get("sort_order", type=int) or gp.sort_order
+    gp.pattern = (request.form.get("pattern") or "").strip()
+    gp.explanation = (request.form.get("explanation") or "").strip()
+    gp.common_mistakes = (request.form.get("common_mistakes") or "").strip()
+    gp.note = (request.form.get("note") or "").strip()
+    ex1_zh = (request.form.get("example_zh") or "").strip()
+    ex1_py = (request.form.get("example_pinyin") or "").strip()
+    ex1_vi = (request.form.get("example_vi") or "").strip()
+    ex_list = []
+    if ex1_zh:
+        ex_list.append({"zh": ex1_zh, "pinyin": ex1_py, "vi": ex1_vi})
+    ex2_zh = (request.form.get("example2_zh") or "").strip()
+    if ex2_zh:
+        ex_list.append(
+            {
+                "zh": ex2_zh,
+                "pinyin": (request.form.get("example2_pinyin") or "").strip(),
+                "vi": (request.form.get("example2_vi") or "").strip(),
+            }
+        )
+    gp.example_zh = ex1_zh
+    gp.example_pinyin = ex1_py
+    gp.example_vi = ex1_vi
+    gp.examples_json = json.dumps(ex_list, ensure_ascii=False) if ex_list else ""
+    db.session.commit()
+    flash("Đã cập nhật điểm ngữ pháp.", "success")
+    return redirect(url_for("manage.lesson_builder", lesson_id=gp.lesson_id))
+
+
 @manage_bp.route("/grammar/<int:gid>/delete", methods=["POST"])
 @login_required
 @admin_required
@@ -257,6 +306,23 @@ def add_dialogue(lesson_id: int):
     db.session.commit()
     flash("Đã thêm câu hội thoại vào bài khóa.", "success")
     return redirect(url_for("manage.lesson_builder", lesson_id=lesson.id))
+
+
+@manage_bp.route("/dialogue/<int:did>/edit", methods=["POST"])
+@login_required
+@admin_required
+def edit_dialogue(did: int):
+    dl = db.get_or_404(DialogueLine, did)
+    dl.section_title = (request.form.get("section_title") or dl.section_title).strip()
+    dl.context_note = (request.form.get("context_note") or "").strip()
+    dl.sort_order = request.form.get("sort_order", type=int) or dl.sort_order
+    dl.speaker = (request.form.get("speaker") or "").strip()
+    dl.line_zh = (request.form.get("line_zh") or dl.line_zh).strip()
+    dl.line_pinyin = (request.form.get("line_pinyin") or "").strip()
+    dl.line_vi = (request.form.get("line_vi") or "").strip()
+    db.session.commit()
+    flash("Đã cập nhật câu hội thoại.", "success")
+    return redirect(url_for("manage.lesson_builder", lesson_id=dl.lesson_id))
 
 
 @manage_bp.route("/dialogue/<int:did>/delete", methods=["POST"])
@@ -308,9 +374,10 @@ def add_material(lesson_id: int):
 def delete_material(mid: int):
     mat = db.get_or_404(LessonMaterial, mid)
     lid = mat.lesson_id
+    delete_uploaded_file(mat.file_path)
     db.session.delete(mat)
     db.session.commit()
-    flash("Đã gỡ tài liệu khỏi bài học.", "info")
+    flash("Đã gỡ tài liệu và dọn tệp khỏi máy chủ.", "info")
     return redirect(url_for("manage.lesson_builder", lesson_id=lid))
 
 

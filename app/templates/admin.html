@@ -8,8 +8,9 @@
         <p class="muted-text">Quản lý tài khoản, gửi thông báo Pop-up và xử lý phản hồi đính kèm của học viên.</p>
     </div>
     <div class="header-action-group">
-        <a href="{{ url_for('manage.index') }}" class="btn-outline"><i class="bi bi-database-fill-gear"></i> Quản lý học liệu</a>
-        <button type="button" class="btn-primary" onclick="openModal('sendNotifModal')"><i class="bi bi-megaphone-fill"></i> Gửi thông báo</button>
+        <a href="{{ url_for('admin.backup_database') }}" class="btn-outline" title="Tải bản sao lưu toàn bộ CSDL SQLite"><i class="bi bi-hdd-fill"></i> Sao lưu CSDL (.db)</a>
+        <a href="{{ url_for('manage.index') }}" class="btn-outline"><i class="bi bi-database-fill-gear"></i> Học liệu</a>
+        <button type="button" class="btn-primary" onclick="openModal('sendNotifModal')"><i class="bi bi-megaphone-fill"></i> Thông báo</button>
         <button type="button" class="btn-primary" onclick="openModal('createUserModal')"><i class="bi bi-person-plus-fill"></i> Tạo tài khoản</button>
     </div>
 </div>
@@ -53,10 +54,15 @@
                         <td>
                             <div class="auth-chips">
                                 {% if u.has_password %}<span class="cat-mini-tag">MK</span>{% endif %}
-                                {% if u.has_google %}<span class="cat-mini-tag">GG</span>{% endif %}
+                                {% if u.has_google %}<span class="cat-mini-tag" title="{{ u.google_email or '' }}">GG</span>{% endif %}
                             </div>
+                            {% if u.google_email and u.google_email != u.email %}<div class="muted-small">{{ u.google_email }}</div>{% endif %}
                         </td>
-                        <td><strong>Cấp {{ u.level }}</strong><div class="muted-small">{{ u.xp }} XP • {{ u.streak_days }} ngày</div></td>
+                        <td>
+                            <strong>Cấp {{ u.level }}</strong>
+                            <div class="muted-small">{{ u.xp }} XP • {{ u.active_streak }} ngày</div>
+                            {% if u.last_login_at %}<div class="muted-small">Đăng nhập: {{ u.last_login_at.strftime("%d/%m %H:%M") }}</div>{% endif %}
+                        </td>
                         <td><span class="status-pill {{ 'status-active' if u.is_active else 'status-locked' }}">{{ 'Hoạt động' if u.is_active else 'Đang khóa' }}</span></td>
                         <td>
                             {% if u.id != current_user.id %}
@@ -64,6 +70,9 @@
                                 <form method="POST" action="{{ url_for('admin.toggle_role', user_id=u.id) }}"><button type="submit" class="icon-circle-btn" title="Đổi quyền"><i class="bi bi-person-up"></i></button></form>
                                 <form method="POST" action="{{ url_for('admin.toggle_active', user_id=u.id) }}"><button type="submit" class="icon-circle-btn" title="{{ 'Khóa' if u.is_active else 'Mở khóa' }}"><i class="bi {{ 'bi-lock-fill' if u.is_active else 'bi-unlock-fill' }}"></i></button></form>
                                 <button type="button" class="icon-circle-btn" onclick="openResetPwModal({{ u.id }}, {{ u.email | tojson }})" title="Đổi mật khẩu"><i class="bi bi-key"></i></button>
+                                {% if u.has_google %}
+                                <form method="POST" action="{{ url_for('admin.admin_unlink_google', user_id=u.id) }}" onsubmit="return confirm('Gỡ liên kết Google cho {{ u.email }}?');"><button type="submit" class="icon-circle-btn" title="Gỡ liên kết Google"><i class="bi bi-google"></i></button></form>
+                                {% endif %}
                                 <form method="POST" action="{{ url_for('admin.delete_user', user_id=u.id) }}" onsubmit="return confirm('Xóa tài khoản {{ u.email }}?');"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa"><i class="bi bi-trash3"></i></button></form>
                             </div>
                             {% else %}<span class="muted-small">Đang đăng nhập</span>{% endif %}
@@ -106,14 +115,15 @@
             </div>
             <p style="margin:8px 0; font-size:0.9rem;">{{ fb.message }}</p>
             {% if fb.attachment_path %}
+                {% set fb_url = url_for('community.download_feedback_attachment', fb_id=fb.id) %}
                 {% if fb.attachment_type == 'image' %}
                 <div style="margin:8px 0;">
-                    <a href="{{ url_for('static', filename=fb.attachment_path) }}" target="_blank">
-                        <img src="{{ url_for('static', filename=fb.attachment_path) }}" alt="Ảnh đính kèm" style="max-height:160px; border-radius:10px; border:1px solid var(--border);">
+                    <a href="{{ fb_url }}" target="_blank">
+                        <img src="{{ fb_url }}" alt="Ảnh đính kèm" style="max-height:160px; border-radius:10px; border:1px solid var(--border);">
                     </a>
                 </div>
                 {% else %}
-                <a href="{{ url_for('static', filename=fb.attachment_path) }}" target="_blank" class="btn-outline-sm" style="margin-bottom:8px;">
+                <a href="{{ fb_url }}" target="_blank" class="btn-outline-sm" style="margin-bottom:8px;">
                     <i class="bi bi-paperclip"></i> Tải tệp: {{ fb.attachment_name }}
                 </a>
                 {% endif %}

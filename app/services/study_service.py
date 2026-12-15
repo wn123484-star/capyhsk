@@ -102,6 +102,146 @@ def _flatten_dialogues(entry: dict) -> list[dict]:
 
 class StudyService:
     @staticmethod
+    def get_user_progress_map(user_id: int | None) -> dict[int, UserWordProgress]:
+        if not user_id:
+            return {}
+        rows = UserWordProgress.query.filter_by(user_id=user_id).all()
+        return {r.word_id: r for r in rows}
+
+    @staticmethod
+    def perform_daily_checkin(user: User) -> dict:
+        today = date.today()
+        act = DailyActivity.query.filter_by(user_id=user.id, study_date=today).first()
+        if act and act.checked_in:
+            return {
+                "ok": True,
+                "already": True,
+                "message": "Hôm nay bạn đã điểm danh rồi!",
+                "streak": user.active_streak,
+                "coins": user.coins,
+                "xp": user.xp,
+                "level": user.level,
+            }
+
+        if not act:
+            act = DailyActivity(user_id=user.id, study_date=today)
+            db.session.add(act)
+
+        act.checked_in = True
+        act.checked_in_at = _utc_now_naive()
+        user.touch_streak(today)
+
+        coins_delta = 10
+        xp_delta = 15
+        milestone_bonus = 0
+        if user.streak_days > 0 and user.streak_days % 7 == 0:
+            milestone_bonus = 30
+            coins_delta += milestone_bonus
+
+        user.coins = (user.coins or 0) + coins_delta
+        user.xp = (user.xp or 0) + xp_delta
+        act.coins_earned = (act.coins_earned or 0) + coins_delta
+        act.xp_earned = (act.xp_earned or 0) + xp_delta
+        db.session.commit()
+
+        return {
+            "ok": True,
+            "already": False,
+            "streak": user.active_streak,
+            "coins": user.coins,
+            "xp": user.xp,
+            "level": user.level,
+            "coins_delta": coins_delta,
+            "xp_delta": xp_delta,
+            "milestone_bonus": milestone_bonus,
+        }
+
+    @staticmethod
+    def build_sentence_exercises(words: list[VocabWord], grammars: list[GrammarPoint] | None = None) -> dict:
+        scramble_items: list[dict] = []
+        fill_items: list[dict] = []
+        seen_sentences: set[str] = set()
+
+        known_tokens = sorted({w.hanzi.strip() for w in words if w.hanzi and len(w.hanzi.strip()) >= 1}, key=len, reverse=True)
+
+        def _split_chinese_chunks(sentence: str) -> list[str]:
+            clean = sentence.strip().rstrip("。！？.!?")
+            tokens: list[str] = []
+            i = 0
+            n = len(clean)
+            while i < n:
+                ch = clean[i]
+                if ch in "，、；：,;: ":
+                    i += 1
+                    continue
+                matched = None
+                for kw in known_tokens:
+                    if len(kw) >= 2 and clean.startswith(kw, i):
+                        matched = kw
+                        break
+                if matched:
+                    tokens.append(matched)
+                    i += len(matched)
+                else:
+                    step = 2 if (i + 2 <= n and clean[i + 1] not in "，、；：,;: ") else 1
+                    tokens.append(clean[i : i + step])
+                    i += step
+            return tokens
+
+        for w in words:
+            ex = (w.example_zh or "").strip()
+            if not ex or len(ex) < 4:
+                continue
+            if ex not in seen_sentences:
+                chunks = _split_chinese_chunks(ex)
+                if 3 <= len(chunks) <= 10:
+                    seen_sentences.add(ex)
+                    scramble_items.append(
+                        {
+                            "word_id": w.id,
+                            "lesson_number": w.lesson.lesson_number if w.lesson else 0,
+                            "sentence_zh": ex,
+                            "pinyin": w.example_pinyin or "",
+                            "meaning_vi": w.example_vi or w.meaning_vi,
+                            "chunks": chunks,
+                        }
+                    )
+            if w.hanzi and w.hanzi in ex:
+                fill_items.append(
+                    {
+                        "word_id": w.id,
+                        "lesson_number": w.lesson.lesson_number if w.lesson else 0,
+                        "prompt_zh": ex.replace(w.hanzi, " ______ ", 1),
+                        "full_zh": ex,
+                        "answer_hanzi": w.hanzi,
+                        "answer_pinyin": w.pinyin,
+                        "meaning_vi": w.meaning_vi,
+                        "example_vi": w.example_vi or "",
+                    }
+                )
+
+        if grammars:
+            for g in grammars:
+                for ex in g.examples_list:
+                    zh = ex.get("zh", "")
+                    if not zh or zh in seen_sentences or len(zh) < 4:
+                        continue
+                    chunks = _split_chinese_chunks(zh)
+                    if 3 <= len(chunks) <= 10:
+                        seen_sentences.add(zh)
+                        scramble_items.append(
+                            {
+                                "word_id": 0,
+                                "lesson_number": g.lesson.lesson_number if g.lesson else 0,
+                                "sentence_zh": zh,
+                                "pinyin": ex.get("pinyin", ""),
+                                "meaning_vi": ex.get("vi", ""),
+                                "chunks": chunks,
+                            }
+                        )
+
+        return {"scramble": scramble_items, "fill": fill_items}
+    @staticmethod
     def is_admin(user: User | None) -> bool:
         return bool(user and getattr(user, "is_authenticated", False) and user.is_admin)
 
@@ -164,6 +304,10 @@ class StudyService:
             return [w for w in words if pmap.get(w.id) and pmap[w.id].is_bookmarked]
         if scope == "mastered":
             return [w for w in words if pmap.get(w.id) and pmap[w.id].status == "mastered"]
+        if scope == "unmastered":
+            unmastered = [w for w in words if not (pmap.get(w.id) and pmap[w.id].status == "mastered")]
+            unmastered.sort(key=lambda w: (-(pmap[w.id].wrong_count if w.id in pmap else 0), pmap[w.id].mastery_level if w.id in pmap else -1, w.id))
+            return unmastered
         if scope == "due":
             result = []
             for w in words:
@@ -226,18 +370,40 @@ class StudyService:
         monday = today - timedelta(days=today.weekday())
         active_dates: set[date] = set()
         today_practiced = 0
+        checked_in_today = False
         if user_id:
             acts = DailyActivity.query.filter(DailyActivity.user_id == user_id, DailyActivity.study_date >= monday).all()
             for a in acts:
-                if (a.words_practiced or 0) > 0 or (a.writing_sessions or 0) > 0:
+                if a.checked_in or (a.words_practiced or 0) > 0 or (a.writing_sessions or 0) > 0:
                     active_dates.add(a.study_date)
                 if a.study_date == today:
                     today_practiced = a.words_practiced or 0
+                    checked_in_today = bool(a.checked_in)
 
-        week_days = [
-            {"label": lbl, "is_today": (monday + timedelta(days=i)) == today, "done": (monday + timedelta(days=i)) in active_dates}
-            for i, lbl in enumerate(["T2", "T3", "T4", "T5", "T6", "T7", "CN"])
-        ]
+        week_days = []
+        for i, lbl in enumerate(["T2", "T3", "T4", "T5", "T6", "T7", "CN"]):
+            d = monday + timedelta(days=i)
+            done = d in active_dates
+            if done:
+                state = "done"
+            elif d == today:
+                state = "today_pending"
+            elif d < today:
+                state = "missed"
+            else:
+                state = "future"
+            week_days.append(
+                {
+                    "label": lbl,
+                    "date_str": d.strftime("%d/%m"),
+                    "is_today": d == today,
+                    "done": done,
+                    "state": state,
+                }
+            )
+
+        g_counts = dict(db.session.query(GrammarPoint.lesson_id, func.count(GrammarPoint.id)).group_by(GrammarPoint.lesson_id).all())
+        d_counts = dict(db.session.query(DialogueLine.lesson_id, func.count(func.distinct(DialogueLine.section_title))).group_by(DialogueLine.lesson_id).all())
 
         lesson_cards = []
         grouped_lessons: dict[str, list[dict]] = {}
@@ -248,6 +414,8 @@ class StudyService:
             card = {
                 "lesson": ls,
                 "word_count": len(ls_words),
+                "grammar_count": int(g_counts.get(ls.id, 0)),
+                "dialogue_count": int(d_counts.get(ls.id, 0)),
                 "mastered_count": ls_mastered,
                 "progress_pct": round((ls_mastered / len(ls_words)) * 100) if ls_words else 0,
             }
@@ -259,6 +427,7 @@ class StudyService:
             grouped_lessons[group_label].append(card)
 
         daily_goal = user.daily_goal if (user_id and user.daily_goal) else 15
+        active_streak = user.active_streak if user_id else 0
         return {
             "courses": courses,
             "total_words": total_words,
@@ -270,6 +439,8 @@ class StudyService:
             "today_practiced": today_practiced,
             "daily_goal": daily_goal,
             "goal_pct": min(100, round((today_practiced / daily_goal) * 100)) if daily_goal > 0 else 0,
+            "checked_in_today": checked_in_today,
+            "active_streak": active_streak,
             "week_days": week_days,
             "lesson_cards": lesson_cards,
             "grouped_lessons": grouped_lessons,

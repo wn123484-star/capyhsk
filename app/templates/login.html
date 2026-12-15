@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
     <title>Đăng nhập • {{ app_name }}</title>
     {% if favicon_file %}
     <link rel="icon" type="{{ favicon_mime }}" href="{{ url_for('static', filename=favicon_file) }}">
@@ -28,6 +29,7 @@
             <a href="{{ url_for('auth.google_login') }}" class="google-btn"><i class="bi bi-google g-icon"></i><span>Tiếp tục với Google</span></a>
             <div class="divider-line"><span>hoặc đăng nhập bằng Email &amp; Mật khẩu</span></div>
             <form method="POST" action="{{ url_for('auth.login') }}" class="stack-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <label>Email<input type="email" name="email" placeholder="ban@example.com" required></label>
                 <label>Mật khẩu<input type="password" name="password" placeholder="Nhập mật khẩu" required></label>
                 <button type="submit" class="btn-primary full-width">Đăng nhập</button>

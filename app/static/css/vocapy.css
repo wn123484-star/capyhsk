@@ -18,9 +18,10 @@
     --amber-soft: #fef3c7;
     --coral: #ef4444;
     --coral-soft: #fee2e2;
-    --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.04);
-    --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.07);
-}
+        --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.04);
+        --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.07);
+        --font-zh: 'KaiTi', 'STKaiti', 'BiauKai', 'Noto Serif SC', 'PingFang SC', 'Microsoft YaHei', serif;
+    }
 
 [data-theme="dark"] {
     --bg: #0b1120;
@@ -39,9 +40,6 @@
     --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
 }
 
-:root {
-    --font-zh: 'KaiTi', 'STKaiti', 'BiauKai', 'Noto Serif SC', 'PingFang SC', 'Microsoft YaHei', serif;
-}
 * { box-sizing: border-box; }
 body {
     margin: 0;
@@ -1222,4 +1220,131 @@ body.hide-hanzi .hanzi-node:hover { filter: none; opacity: 1; }
 
 @media (max-width: 960px) {
     .lesson-hero-rich, .import-options-grid { grid-template-columns: 1fr; }
+}
+/* PATCH 7: FIX ADMIN BADGE, REAL CHECK-IN, WATERFALL MASONRY & SENTENCE STUDIO */
+.profile-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.profile-name-row .profile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-name-row .admin-mini-badge { flex-shrink: 0; }
+
+.streak-top-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.checkin-btn {
+    border: none;
+    background: rgba(255, 255, 255, 0.94);
+    color: #ea580c;
+    font-family: inherit;
+    font-size: 0.74rem;
+    font-weight: 800;
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+    transition: transform 0.15s;
+}
+.checkin-btn:hover:not(:disabled) { transform: translateY(-1px); }
+.checkin-btn.checked { background: rgba(255, 255, 255, 0.24); color: #fff; cursor: default; box-shadow: none; }
+
+.day-circle.state-done { background: #fff; color: #f97316; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15); }
+.day-circle.state-today_pending {
+    background: rgba(255, 255, 255, 0.18);
+    border: 2px dashed #fff;
+    color: #fff;
+    animation: checkinPulse 1.8s infinite;
+}
+.day-circle.state-missed { background: rgba(0, 0, 0, 0.14); color: rgba(255, 255, 255, 0.65); }
+.day-circle.state-future { background: rgba(255, 255, 255, 0.2); color: transparent; }
+@keyframes checkinPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.55); }
+    50% { box-shadow: 0 0 0 6px rgba(255, 255, 255, 0); }
+}
+
+.roadmap-top-controls { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+.layout-switch-group { display: inline-flex; gap: 5px; }
+
+/* BO CUC THAC NUOC (WATERFALL MASONRY) */
+.waterfall-grid {
+    column-count: 3;
+    column-gap: 18px;
+}
+.waterfall-grid .waterfall-card {
+    display: inline-flex;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    margin-bottom: 18px;
+    break-inside: avoid;
+    border-top-width: 4px;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+.waterfall-grid .waterfall-card:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-md);
+}
+.accent-lv-1 { border-top-color: #10b981; }
+.accent-lv-2 { border-top-color: #84cc16; }
+.accent-lv-3 { border-top-color: #f59e0b; }
+.accent-lv-4 { border-top-color: #f97316; }
+.accent-lv-5 { border-top-color: #ef4444; }
+.done-chip { background: var(--green-soft); color: var(--green-dark); }
+.card-mini-obj {
+    font-size: 0.77rem;
+    color: var(--text-muted);
+    background: var(--surface-soft);
+    padding: 7px 10px;
+    border-radius: 10px;
+    margin-bottom: 10px;
+    border-left: 3px solid var(--green);
+}
+.card-meta-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.card-meta-chips .course-set-chip { margin-bottom: 0; }
+
+/* TRA TU TRUC TIEP TREN BAI KHOA */
+.inline-vocab-hit {
+    border-bottom: 2px dotted var(--green);
+    cursor: pointer;
+    padding: 0 2px;
+    border-radius: 4px;
+    transition: background 0.15s;
+}
+.inline-vocab-hit:hover { background: var(--green-soft); }
+
+/* PHONG LUYEN GHEP CAU HSK 3 */
+.sentence-hint-box { background: var(--surface-soft); border-radius: 14px; padding: 12px 15px; font-size: 0.9rem; }
+.answer-drop-zone {
+    min-height: 64px;
+    border: 2px dashed var(--border);
+    border-radius: 16px;
+    padding: 12px;
+    margin: 14px 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    background: var(--surface-soft);
+}
+.chunk-bank { display: flex; flex-wrap: wrap; gap: 8px; }
+.chunk-chip {
+    font-family: var(--font-zh);
+    font-size: 1.15rem;
+    font-weight: 700;
+    padding: 8px 14px;
+    border-radius: 12px;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    transition: 0.15s;
+}
+.chunk-chip:hover:not(:disabled) { border-color: var(--green); transform: translateY(-1px); }
+.chunk-chip.picked { background: var(--green-soft); border-color: var(--green); color: var(--green-dark); }
+.chunk-chip.used { opacity: 0.35; cursor: not-allowed; }
+.fill-prompt-zh { font-family: var(--font-zh); font-size: 1.65rem; font-weight: 700; text-align: center; padding: 14px 8px; }
+
+@media (max-width: 1120px) {
+    .waterfall-grid { column-count: 2; }
+}
+@media (max-width: 720px) {
+    .waterfall-grid { column-count: 1; }
 }

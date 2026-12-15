@@ -120,15 +120,24 @@
     </div>
 </div>
 
-<!-- DANH SACH HIEN CO -->
+<!-- DANH SACH HIEN CO (CO NUT SUA TRUC TIEP + XOA) -->
 <section class="section-block">
     <div class="manage-grid">
         <div class="studio-card">
             <h4>Ngữ pháp ({{ grammars|length }})</h4>
             {% for g in grammars %}
+            {% set exs = g.examples_list %}
             <div class="sync-item" style="margin-top:8px;">
-                <div><strong>{{ g.title }}</strong><div class="muted-small">{{ g.examples_list|length }} ví dụ</div></div>
-                <form method="POST" action="{{ url_for('manage.delete_grammar', gid=g.id) }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
+                <div><strong>#{{ g.sort_order }} {{ g.title }}</strong><div class="muted-small">{{ exs|length }} ví dụ</div></div>
+                <div style="display:flex; gap:6px;">
+                    <button type="button" class="icon-circle-btn" onclick='openEditGrammarModal({{ {
+                        "id": g.id, "sort_order": g.sort_order, "title": g.title, "pattern": g.pattern,
+                        "explanation": g.explanation, "common_mistakes": g.common_mistakes or "", "note": g.note or "",
+                        "ex1_zh": exs[0]["zh"] if exs|length > 0 else "", "ex1_py": exs[0]["pinyin"] if exs|length > 0 else "", "ex1_vi": exs[0]["vi"] if exs|length > 0 else "",
+                        "ex2_zh": exs[1]["zh"] if exs|length > 1 else "", "ex2_py": exs[1]["pinyin"] if exs|length > 1 else "", "ex2_vi": exs[1]["vi"] if exs|length > 1 else ""
+                    } | tojson }})' title="Sửa ngữ pháp"><i class="bi bi-pencil-square"></i></button>
+                    <form method="POST" action="{{ url_for('manage.delete_grammar', gid=g.id) }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
+                </div>
             </div>
             {% else %}<p class="muted-small">Chưa có điểm ngữ pháp.</p>{% endfor %}
         </div>
@@ -137,11 +146,65 @@
             <h4>Bài khóa ({{ dialogues|length }} câu)</h4>
             {% for d in dialogues %}
             <div class="sync-item" style="margin-top:8px;">
-                <div><span class="cat-mini-tag">{{ d.section_title }}</span> <strong>{{ d.speaker }}:</strong> {{ d.line_zh }}</div>
-                <form method="POST" action="{{ url_for('manage.delete_dialogue', did=d.id) }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
+                <div><span class="cat-mini-tag">{{ d.section_title }} #{{ d.sort_order }}</span> <strong>{{ d.speaker }}:</strong> {{ d.line_zh }}</div>
+                <div style="display:flex; gap:6px;">
+                    <button type="button" class="icon-circle-btn" onclick='openEditDialogueModal({{ {
+                        "id": d.id, "section_title": d.section_title, "context_note": d.context_note or "",
+                        "sort_order": d.sort_order, "speaker": d.speaker, "line_zh": d.line_zh,
+                        "line_pinyin": d.line_pinyin, "line_vi": d.line_vi
+                    } | tojson }})' title="Sửa câu thoại"><i class="bi bi-pencil-square"></i></button>
+                    <form method="POST" action="{{ url_for('manage.delete_dialogue', did=d.id) }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
+                </div>
             </div>
             {% else %}<p class="muted-small">Chưa có câu hội thoại.</p>{% endfor %}
         </div>
     </div>
+
+    <div class="studio-card" style="margin-top:16px;">
+        <h4>Tài liệu đính kèm ({{ materials|length }})</h4>
+        {% for m in materials %}
+        <div class="sync-item" style="margin-top:8px;">
+            <div><strong>{{ m.title }}</strong> <span class="muted-small">({{ m.file_name }})</span></div>
+            <form method="POST" action="{{ url_for('manage.delete_material', mid=m.id) }}" onsubmit="return confirm('Gỡ tài liệu này?');"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
+        </div>
+        {% else %}<p class="muted-small">Chưa có tài liệu đính kèm.</p>{% endfor %}
+    </div>
 </section>
+
+<!-- MODAL SUA NGU PHAP -->
+<div class="modal-backdrop" id="editGrammarModal">
+    <div class="modal-box">
+        <div class="modal-head"><h3><i class="bi bi-pencil-square"></i> Sửa Điểm Ngữ pháp</h3><button type="button" onclick="closeModal('editGrammarModal')"><i class="bi bi-x-lg"></i></button></div>
+        <form method="POST" id="editGrammarForm" class="stack-form">
+            <div class="two-col">
+                <label>Tên cấu trúc *<input type="text" name="title" id="egTitle" required></label>
+                <label>Thứ tự<input type="number" name="sort_order" id="egOrder" min="1"></label>
+            </div>
+            <label>Công thức mẫu<input type="text" name="pattern" id="egPattern"></label>
+            <label>Giải thích<textarea name="explanation" id="egExplain" rows="2"></textarea></label>
+            <label>Ví dụ 1 (chữ Hán)<input type="text" name="example_zh" id="egEx1Zh"></label>
+            <div class="two-col"><label>Pinyin 1<input type="text" name="example_pinyin" id="egEx1Py"></label><label>Dịch 1<input type="text" name="example_vi" id="egEx1Vi"></label></div>
+            <label>Ví dụ 2 (tùy chọn)<input type="text" name="example2_zh" id="egEx2Zh"></label>
+            <div class="two-col"><label>Pinyin 2<input type="text" name="example2_pinyin" id="egEx2Py"></label><label>Dịch 2<input type="text" name="example2_vi" id="egEx2Vi"></label></div>
+            <label>Lỗi thường gặp<input type="text" name="common_mistakes" id="egMistake"></label>
+            <label>Lưu ý<input type="text" name="note" id="egNote"></label>
+            <button type="submit" class="btn-primary full-width">Lưu ngữ pháp</button>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL SUA CAU HOI THOAI -->
+<div class="modal-backdrop" id="editDialogueModal">
+    <div class="modal-box">
+        <div class="modal-head"><h3><i class="bi bi-pencil-square"></i> Sửa Câu Bài khóa</h3><button type="button" onclick="closeModal('editDialogueModal')"><i class="bi bi-x-lg"></i></button></div>
+        <form method="POST" id="editDialogueForm" class="stack-form">
+            <div class="two-col"><label>Đoạn bài khóa<input type="text" name="section_title" id="edSection"></label><label>Bối cảnh<input type="text" name="context_note" id="edContext"></label></div>
+            <div class="two-col"><label>Nhân vật<input type="text" name="speaker" id="edSpeaker"></label><label>Thứ tự<input type="number" name="sort_order" id="edOrder" min="1"></label></div>
+            <label>Câu tiếng Trung *<textarea name="line_zh" id="edZh" rows="2" required></textarea></label>
+            <label>Pinyin<input type="text" name="line_pinyin" id="edPy"></label>
+            <label>Dịch tiếng Việt<input type="text" name="line_vi" id="edVi"></label>
+            <button type="submit" class="btn-primary full-width">Lưu câu thoại</button>
+        </form>
+    </div>
+</div>
 {% endblock %}

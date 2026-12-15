@@ -21,6 +21,7 @@ class User(UserMixin, db.Model):
 
     password_hash = db.Column(db.String(255), nullable=True)
     google_id = db.Column(db.String(128), unique=True, nullable=True, index=True)
+    google_email = db.Column(db.String(160), nullable=True)
 
     coins = db.Column(db.Integer, nullable=False, default=0)
     xp = db.Column(db.Integer, nullable=False, default=0)
@@ -54,6 +55,15 @@ class User(UserMixin, db.Model):
     @property
     def has_google(self) -> bool:
         return bool(self.google_id)
+
+    @property
+    def active_streak(self) -> int:
+        if not self.last_study_date:
+            return 0
+        today = date.today()
+        if self.last_study_date >= today - timedelta(days=1):
+            return int(self.streak_days or 0)
+        return 0
 
     @property
     def level(self) -> int:

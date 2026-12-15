@@ -52,6 +52,9 @@
         {% if lesson.grammar_focus %}
             <p class="grammar-pill"><i class="bi bi-bullseye"></i> Trọng tâm: {{ lesson.grammar_focus }}</p>
         {% endif %}
+        {% if lesson.description %}
+            <p class="muted-text" style="margin:6px 0 0;">{{ lesson.description }}</p>
+        {% endif %}
 
         {% if lesson.objectives_list %}
         <div class="objectives-box">
@@ -80,7 +83,8 @@
         </div>
 
         <div class="lesson-hero-btns">
-            <a href="{{ url_for('practice.write_studio', lesson_id=lesson.id) }}" class="btn-primary"><i class="bi bi-vector-pen"></i> Luyện viết nét</a>
+            <a href="{{ url_for('practice.write_studio', lesson_id=lesson.id, scope='unmastered') }}" class="btn-primary"><i class="bi bi-vector-pen"></i> Luyện viết nét</a>
+            <a href="{{ url_for('practice.sentence_practice', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-puzzle-fill"></i> Ghép câu</a>
             <a href="{{ url_for('practice.flashcards', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-card-heading"></i> Flashcard</a>
             <a href="{{ url_for('practice.reflex_game', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-lightning-charge-fill"></i> Phản xạ</a>
             <a href="{{ url_for('community.feedback_page', lesson_id=lesson.id) }}" class="btn-outline-sm"><i class="bi bi-flag"></i> Báo lỗi</a>
@@ -309,8 +313,19 @@
             {% endif %}
         </div>
 
-        <!-- MINI QUIZ KIEM TRA NHANH 5 CAU NGAY TRONG BAI -->
+        <!-- SO GHI CHU CA NHAN + MINI QUIZ -->
         <div class="studio-card">
+            {% if current_user.is_authenticated %}
+            <div style="margin-bottom:18px;">
+                <div class="roadmap-header" style="margin-bottom:8px;">
+                    <h3><i class="bi bi-journal-check text-blue"></i> Sổ ghi chú cá nhân cho Bài {{ lesson.lesson_number }}</h3>
+                    <span class="muted-small" id="noteSaveStatus">Tự lưu theo tài khoản</span>
+                </div>
+                <textarea id="lessonPersonalNote" rows="3" placeholder="Ghi lại mẹo nhớ chữ Hán, câu hỏi hoặc ví dụ riêng của bạn cho bài này...">{{ user_note }}</textarea>
+                <button type="button" class="btn-outline-sm" style="margin-top:8px;" onclick="saveLessonPersonalNote({{ lesson.id }})"><i class="bi bi-save"></i> Lưu ghi chú</button>
+            </div>
+            <hr class="soft-hr">
+            {% endif %}
             <div class="roadmap-header" style="margin-bottom:10px;">
                 <h3><i class="bi bi-patch-question-fill text-green"></i> Kiểm tra nhanh trong bài</h3>
                 <button type="button" class="btn-outline-sm" onclick="startLessonMiniQuiz()"><i class="bi bi-arrow-repeat"></i> Làm mới</button>
@@ -509,10 +524,49 @@ function renderMiniQuizQ() {
                 playTone("wrong");
                 recordPracticeProgress(target.id, "game", 40, 1);
             }
-            setTimeout(() => { mqIdx += 1; renderMiniQuizQ(); }, 650);
-        };
-        optsEl.appendChild(btn);
-    });
-}
-</script>
-{% endblock %}
+                        setTimeout(() => { mqIdx += 1; renderMiniQuizQ(); }, 650);
+                    };
+                    optsEl.appendChild(btn);
+                });
+            }
+
+            (function highlightDialogueVocab() {
+                if (!LESSON_QUIZ_WORDS.length) return;
+                const sorted = [...LESSON_QUIZ_WORDS].sort((a, b) => b.hanzi.length - a.hanzi.length);
+                const wordMap = new Map(sorted.map(w => [w.hanzi, w]));
+                const escaped = sorted.map(w => w.hanzi.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+                const regex = new RegExp(`(${escaped.join("|")})`, "g");
+
+                document.querySelectorAll(".dialogue-zh").forEach(el => {
+                    const raw = el.textContent || "";
+                    el.innerHTML = raw.replace(regex, (m) => `<span class="inline-vocab-hit" data-hanzi="${m}">${m}</span>`);
+                });
+
+                document.addEventListener("click", (e) => {
+                    const hit = e.target.closest(".inline-vocab-hit");
+                    if (!hit) return;
+                    const w = wordMap.get(hit.getAttribute("data-hanzi"));
+                    if (w) openQuickStrokeModal(w.hanzi, w.pinyin, w.meaning_vi);
+                });
+            })();
+
+            async function saveLessonPersonalNote(lessonId) {
+                const el = document.getElementById("lessonPersonalNote");
+                const st = document.getElementById("noteSaveStatus");
+                if (!el) return;
+                if (st) st.textContent = "Đang lưu...";
+                try {
+                    const res = await fetch(`/api/lessons/${lessonId}/note`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ content: el.value })
+                    });
+                    const data = await res.json();
+                    if (st) st.textContent = data.ok ? "Đã lưu ghi chú!" : "Lưu thất bại";
+                    if (data.ok) showXpToast("Đã lưu ghi chú cá nhân cho bài học.");
+                } catch (_) {
+                    if (st) st.textContent = "Lỗi kết nối";
+                }
+            }
+            </script>
+            {% endblock %}

@@ -19,6 +19,7 @@
         </select>
         <select name="scope" onchange="this.form.submit()">
             <option value="all" {% if scope == 'all' %}selected{% endif %}>Tất cả từ</option>
+            <option value="unmastered" {% if scope == 'unmastered' %}selected{% endif %}>Chưa thuộc trước</option>
             <option value="due" {% if scope == 'due' %}selected{% endif %}>Cần ôn SRS</option>
             <option value="bookmarked" {% if scope == 'bookmarked' %}selected{% endif %}>Từ khó</option>
         </select>
@@ -221,6 +222,10 @@ document.getElementById("studioBookmarkBtn").onclick = async function () {
     const ok = await toggleWordBookmark(wordsList[currentIndex].id, this);
     if (ok !== null) wordsList[currentIndex].is_bookmarked = ok;
 };
+window.addEventListener("vocapy:themechange", () => {
+    const chars = getChars(wordsList[currentIndex].hanzi);
+    if (chars[currentCharIndex]) mountCharacter(chars[currentCharIndex]);
+});
 renderWord();
 </script>
 {% endif %}

@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
     <title>{% block title %}{{ app_name }} • Luyện Viết &amp; Học Từ Vựng{% endblock %}</title>
     {% if favicon_file %}
     <link rel="icon" type="{{ favicon_mime }}" href="{{ url_for('static', filename=favicon_file) }}">
@@ -107,7 +108,7 @@
             </div>
             {% endif %}
 
-            <div class="streak-pill" title="Chuỗi ngày học"><i class="bi bi-fire"></i><strong id="globalStreak">{{ current_user.streak_days if current_user.is_authenticated else 0 }}</strong></div>
+            <div class="streak-pill" title="Chuỗi ngày học liên tục"><i class="bi bi-fire"></i><strong id="globalStreak">{{ current_user.active_streak if current_user.is_authenticated else 0 }}</strong></div>
             <a href="{{ url_for('practice.write_studio') }}" class="cta-gold-btn"><i class="bi bi-vector-pen"></i><span>LUYỆN VIẾT</span></a>
             {% if current_user.is_authenticated %}
                 <a href="{{ url_for('auth.logout') }}" class="ghost-btn hide-sm"><i class="bi bi-box-arrow-right"></i> Đăng xuất</a>
@@ -135,12 +136,13 @@
                     <span class="nav-ic-box ic-amber"><i class="bi bi-lightning-charge-fill"></i></span><span class="nav-label">Game phản xạ</span>
                 </a>
 
-                <div class="nav-group {% if request.endpoint in ['practice.write_studio', 'practice.flashcards', 'main.analytics'] %}open{% endif %}" id="navSummaryGroup">
+                <div class="nav-group {% if request.endpoint in ['practice.write_studio', 'practice.sentence_practice', 'practice.flashcards', 'main.analytics'] %}open{% endif %}" id="navSummaryGroup">
                     <button type="button" class="nav-item nav-dropdown-toggle" onclick="toggleNavGroup('navSummaryGroup')">
                         <span class="nav-ic-box ic-indigo"><i class="bi bi-layers-fill"></i></span><span class="nav-label">Tổng hợp</span><i class="bi bi-chevron-down nav-chevron"></i>
                     </button>
                     <div class="nav-submenu">
                         <a href="{{ url_for('practice.write_studio') }}" class="nav-subitem {% if request.endpoint == 'practice.write_studio' %}active{% endif %}"><i class="bi bi-vector-pen"></i> Phòng luyện viết</a>
+                        <a href="{{ url_for('practice.sentence_practice') }}" class="nav-subitem {% if request.endpoint == 'practice.sentence_practice' %}active{% endif %}"><i class="bi bi-puzzle-fill"></i> Ghép câu HSK 3</a>
                         <a href="{{ url_for('practice.flashcards') }}" class="nav-subitem {% if request.endpoint == 'practice.flashcards' %}active{% endif %}"><i class="bi bi-card-heading"></i> Flashcard 3D SRS</a>
                         <a href="{{ url_for('main.analytics') }}" class="nav-subitem {% if request.endpoint == 'main.analytics' %}active{% endif %}"><i class="bi bi-bar-chart-line-fill"></i> Phân tích &amp; Từ khó</a>
                     </div>
@@ -173,7 +175,10 @@
                 <a href="{{ url_for('auth.profile') }}" class="profile-card">
                     {% if current_user.avatar_url %}<img src="{{ current_user.avatar_url }}" alt="Avatar" class="avatar-img">{% else %}<div class="avatar-fallback">{{ current_user.initials }}</div>{% endif %}
                     <div class="profile-meta">
-                        <div class="profile-name">{{ current_user.full_name }}{% if current_user.is_admin %} <span class="admin-mini-badge">ADMIN</span>{% endif %}</div>
+                        <div class="profile-name-row">
+                            <span class="profile-name">{{ current_user.full_name }}</span>
+                            {% if current_user.is_admin %}<span class="admin-mini-badge">ADMIN</span>{% endif %}
+                        </div>
                         <div class="profile-sub" id="sidebarXpMeta">Cấp {{ current_user.level }} • {{ current_user.xp }} XP</div>
                     </div>
                     <i class="bi bi-person-gear profile-right-ic"></i>

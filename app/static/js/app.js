@@ -1,4 +1,47 @@
 (function () {
+    // 1. Tu dong bao ve CSRF cho moi Form POST va fetch() noi bo
+    function getCsrfToken() {
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        return meta ? meta.getAttribute("content") : "";
+    }
+
+    function attachCsrfToForm(form) {
+        if (!form || (form.method || "GET").toUpperCase() !== "POST") return;
+        const token = getCsrfToken();
+        if (!token) return;
+        let inp = form.querySelector('input[name="csrf_token"]');
+        if (!inp) {
+            inp = document.createElement("input");
+            inp.type = "hidden";
+            inp.name = "csrf_token";
+            form.appendChild(inp);
+        }
+        inp.value = token;
+    }
+
+    document.querySelectorAll("form").forEach(attachCsrfToForm);
+    document.addEventListener("submit", (e) => attachCsrfToForm(e.target), true);
+
+    const origFetch = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+        const opts = Object.assign({}, init || {});
+        const method = (opts.method || "GET").toUpperCase();
+        const urlStr = typeof input === "string" ? input : (input && input.url) || "";
+        const isSameOrigin = urlStr.startsWith("/") || urlStr.startsWith(window.location.origin);
+        if (isSameOrigin && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+            const token = getCsrfToken();
+            if (token) {
+                if (opts.headers instanceof Headers) {
+                    if (!opts.headers.has("X-CSRF-Token")) opts.headers.set("X-CSRF-Token", token);
+                } else {
+                    opts.headers = Object.assign({}, opts.headers || {}, { "X-CSRF-Token": token });
+                }
+            }
+        }
+        return origFetch(input, opts);
+    };
+
+    // 2. Theme Light / Dark + phat su kien dong bo bang ve HanziWriter
     const html = document.documentElement;
     const savedTheme = localStorage.getItem("vocapy_theme") || "light";
     html.setAttribute("data-theme", savedTheme);
@@ -18,9 +61,11 @@
             html.setAttribute("data-theme", next);
             localStorage.setItem("vocapy_theme", next);
             syncThemeUI(next);
+            window.dispatchEvent(new CustomEvent("vocapy:themechange", { detail: { theme: next } }));
         });
     }
 
+    // 3. Sidebar & Mobile Drawer
     const sidebar = document.getElementById("appSidebar");
     const toggleBtn = document.getElementById("sidebarToggleBtn");
     if (sidebar && toggleBtn) {
@@ -45,6 +90,7 @@
         });
     }
 
+    // 4. Category filter & Roadmap Waterfall/Grid layout restore
     const filterBar = document.getElementById("categoryFilterBar");
     if (filterBar) {
         filterBar.addEventListener("click", (e) => {
@@ -58,6 +104,9 @@
             });
         });
     }
+
+    const savedLayout = localStorage.getItem("capyhsk_roadmap_layout") || "waterfall";
+    setRoadmapLayout(savedLayout, true);
 
     initSpeechControls();
 
@@ -78,16 +127,65 @@
     });
 })();
 
-function openModal(id) {
-    const el = document.getElementById(id);
-    if (el) el.classList.add("open");
+function setRoadmapLayout(mode, silent) {
+    const containers = document.querySelectorAll(".roadmap-cards-container");
+    if (!containers.length) return;
+    const isWaterfall = mode !== "grid";
+    containers.forEach(c => {
+        c.classList.toggle("waterfall-grid", isWaterfall);
+        c.classList.toggle("lesson-grid-view", !isWaterfall);
+    });
+    const bw = document.getElementById("btnLayoutWaterfall");
+    const bg = document.getElementById("btnLayoutGrid");
+    if (bw) bw.classList.toggle("active", isWaterfall);
+    if (bg) bg.classList.toggle("active", !isWaterfall);
+    if (!silent) localStorage.setItem("capyhsk_roadmap_layout", isWaterfall ? "waterfall" : "grid");
 }
 
-function closeModal(id) {
-    const el = document.getElementById(id);
-    if (el) el.classList.remove("open");
+async function performDailyCheckin() {
+    const btn = document.getElementById("dailyCheckinBtn");
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch("/api/checkin", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+            showXpToast(data.error || "Vui lòng đăng nhập để điểm danh.");
+            if (btn) btn.disabled = false;
+            return;
+        }
+        if (btn) {
+            btn.classList.add("checked");
+            btn.innerHTML = '<i class="bi bi-check-circle-fill"></i> Đã điểm danh';
+        }
+        const dot = document.getElementById("todayCheckinDot");
+        if (dot) {
+            dot.className = "day-circle state-done";
+            dot.innerHTML = '<i class="bi bi-fire"></i>';
+        }
+        const streakBig = document.getElementById("streakBigNum");
+        const streakTop = document.getElementById("globalStreak");
+        const coinEl = document.getElementById("globalCoins");
+        const xpEl = document.getElementById("sidebarXpMeta");
+        if (streakBig && data.streak !== undefined) streakBig.textContent = data.streak;
+        if (streakTop && data.streak !== undefined) streakTop.textContent = data.streak;
+        if (coinEl && data.coins !== undefined) coinEl.textContent = data.coins;
+        if (xpEl && data.level !== undefined) xpEl.textContent = `Cấp ${data.level} • ${data.xp} XP`;
+
+        if (data.already) {
+            showXpToast("Hôm nay bạn đã điểm danh rồi!");
+        } else {
+            playTone("complete");
+            const bonusTxt = data.milestone_bonus ? ` (Thưởng mốc 7 ngày +${data.milestone_bonus} Xu!)` : "";
+            showXpToast(`Điểm danh thành công! +${data.coins_delta} Xu • +${data.xp_delta} XP${bonusTxt}`);
+        }
+    } catch (_) {
+        if (btn) btn.disabled = false;
+        showXpToast("Lỗi kết nối khi điểm danh.");
+    }
 }
 
+function openModal(id) { const el = document.getElementById(id); if (el) el.classList.add("open"); }
+function closeModal(id) { const el = document.getElementById(id); if (el) el.classList.remove("open"); }
 function openAddWordModal() { openModal("addWordModal"); }
 function closeAddWordModal() { closeModal("addWordModal"); }
 
@@ -97,6 +195,17 @@ function openResetPwModal(userId, email) {
     if (form) form.action = `/admin/users/${userId}/reset-password`;
     if (lbl) lbl.textContent = `Tài khoản mục tiêu: ${email}`;
     openModal("resetPwModal");
+}
+
+function openEditCourseModal(data) {
+    const form = document.getElementById("editCourseForm");
+    if (!form) return;
+    form.action = `/manage/courses/${data.id}/edit`;
+    document.getElementById("ecTitle").value = data.title || "";
+    document.getElementById("ecLanguage").value = data.language || "";
+    document.getElementById("ecLevel").value = data.level_label || "";
+    document.getElementById("ecDesc").value = data.description || "";
+    openModal("editCourseModal");
 }
 
 function openEditLessonModal(data) {
@@ -132,36 +241,56 @@ function openEditWordModal(data) {
     openModal("editWordModal");
 }
 
-function toggleNavGroup(groupId) {
-    const el = document.getElementById(groupId);
-    if (el) el.classList.toggle("open");
+function openEditGrammarModal(data) {
+    const form = document.getElementById("editGrammarForm");
+    if (!form) return;
+    form.action = `/manage/grammar/${data.id}/edit`;
+    document.getElementById("egTitle").value = data.title || "";
+    document.getElementById("egOrder").value = data.sort_order || 1;
+    document.getElementById("egPattern").value = data.pattern || "";
+    document.getElementById("egExplain").value = data.explanation || "";
+    document.getElementById("egEx1Zh").value = data.ex1_zh || "";
+    document.getElementById("egEx1Py").value = data.ex1_py || "";
+    document.getElementById("egEx1Vi").value = data.ex1_vi || "";
+    document.getElementById("egEx2Zh").value = data.ex2_zh || "";
+    document.getElementById("egEx2Py").value = data.ex2_py || "";
+    document.getElementById("egEx2Vi").value = data.ex2_vi || "";
+    document.getElementById("egMistake").value = data.common_mistakes || "";
+    document.getElementById("egNote").value = data.note || "";
+    openModal("editGrammarModal");
 }
 
-function scrollCarousel(elId, delta) {
-    const el = document.getElementById(elId);
-    if (el) el.scrollBy({ left: delta, behavior: "smooth" });
+function openEditDialogueModal(data) {
+    const form = document.getElementById("editDialogueForm");
+    if (!form) return;
+    form.action = `/manage/dialogue/${data.id}/edit`;
+    document.getElementById("edSection").value = data.section_title || "";
+    document.getElementById("edContext").value = data.context_note || "";
+    document.getElementById("edSpeaker").value = data.speaker || "";
+    document.getElementById("edOrder").value = data.sort_order || 1;
+    document.getElementById("edZh").value = data.line_zh || "";
+    document.getElementById("edPy").value = data.line_pinyin || "";
+    document.getElementById("edVi").value = data.line_vi || "";
+    openModal("editDialogueModal");
 }
 
-function isAutoSpeakEnabled() {
-    return document.body.getAttribute("data-autospeak") !== "0";
-}
+function toggleNavGroup(groupId) { const el = document.getElementById(groupId); if (el) el.classList.toggle("open"); }
+function scrollCarousel(elId, delta) { const el = document.getElementById(elId); if (el) el.scrollBy({ left: delta, behavior: "smooth" }); }
+function isAutoSpeakEnabled() { return document.body.getAttribute("data-autospeak") !== "0"; }
 
 function initSpeechControls() {
     const loggedIn = document.body.getAttribute("data-logged-in") === "1";
     let autoSpeak = document.body.getAttribute("data-autospeak") !== "0";
     let rate = document.body.getAttribute("data-speech-rate") || "0.9";
     let hSize = document.documentElement.getAttribute("data-hanzi-size") || "normal";
-
     if (!loggedIn) {
         if (localStorage.getItem("vocapy_autospeak") !== null) autoSpeak = localStorage.getItem("vocapy_autospeak") === "1";
         if (localStorage.getItem("vocapy_speech_rate")) rate = localStorage.getItem("vocapy_speech_rate");
         if (localStorage.getItem("vocapy_hanzi_size")) hSize = localStorage.getItem("vocapy_hanzi_size");
     }
-
     document.body.setAttribute("data-autospeak", autoSpeak ? "1" : "0");
     document.body.setAttribute("data-speech-rate", rate);
     document.documentElement.setAttribute("data-hanzi-size", hSize);
-
     const btn = document.getElementById("globalAutoSpeakBtn");
     const lbl = document.getElementById("autoSpeakLabel");
     const sel = document.getElementById("globalSpeechRate");
@@ -171,13 +300,7 @@ function initSpeechControls() {
 }
 
 async function syncAudioPref(payload) {
-    try {
-        await fetch("/api/preferences/audio", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload)
-        });
-    } catch (_) {}
+    try { await fetch("/api/preferences/audio", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); } catch (_) {}
 }
 
 function toggleAutoSpeak() {
@@ -198,8 +321,7 @@ function changeSpeechRate(val) {
 }
 
 function toggleHanziSize() {
-    const cur = document.documentElement.getAttribute("data-hanzi-size") || "normal";
-    const next = cur === "large" ? "normal" : "large";
+    const next = (document.documentElement.getAttribute("data-hanzi-size") || "normal") === "large" ? "normal" : "large";
     document.documentElement.setAttribute("data-hanzi-size", next);
     localStorage.setItem("vocapy_hanzi_size", next);
     syncAudioPref({ hanzi_size: next });
@@ -223,31 +345,14 @@ function toggleNotifPopup(e) {
 async function openNotifDetail(item) {
     const pop = document.getElementById("notifPopover");
     if (pop) pop.classList.remove("open");
-
     document.getElementById("ndTitle").textContent = item.title || "Thông báo";
     document.getElementById("ndTime").textContent = item.created_at || "";
     document.getElementById("ndContent").textContent = item.content || "";
-
     const imgWrap = document.getElementById("ndImageWrap");
-    const imgEl = document.getElementById("ndImage");
-    if (item.image_url) {
-        imgEl.src = item.image_url;
-        imgWrap.style.display = "block";
-    } else {
-        imgWrap.style.display = "none";
-    }
-
+    if (item.image_url) { document.getElementById("ndImage").src = item.image_url; imgWrap.style.display = "block"; } else { imgWrap.style.display = "none"; }
     const actWrap = document.getElementById("ndActionWrap");
-    const actLink = document.getElementById("ndActionLink");
-    if (item.link_url) {
-        actLink.href = item.link_url;
-        actWrap.style.display = "block";
-    } else {
-        actWrap.style.display = "none";
-    }
-
+    if (item.link_url) { document.getElementById("ndActionLink").href = item.link_url; actWrap.style.display = "block"; } else { actWrap.style.display = "none"; }
     openModal("notifDetailModal");
-
     try {
         const res = await fetch(`/api/notifications/${item.id}/read`, { method: "POST" });
         const data = await res.json();
@@ -277,33 +382,21 @@ function playTone(kind) {
         const AudioCtor = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtor) return;
         if (!audioCtx) audioCtx = new AudioCtor();
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
+        const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+        osc.connect(gain); gain.connect(audioCtx.destination);
         const now = audioCtx.currentTime;
         if (kind === "complete") {
-            osc.type = "triangle";
-            osc.frequency.setValueAtTime(523.25, now);
-            osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.14);
-            gain.gain.setValueAtTime(0.08, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-            osc.start(now);
-            osc.stop(now + 0.25);
+            osc.type = "triangle"; osc.frequency.setValueAtTime(523.25, now); osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.14);
+            gain.gain.setValueAtTime(0.08, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            osc.start(now); osc.stop(now + 0.25);
         } else if (kind === "stroke") {
-            osc.type = "sine";
-            osc.frequency.setValueAtTime(620, now);
-            gain.gain.setValueAtTime(0.04, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-            osc.start(now);
-            osc.stop(now + 0.09);
+            osc.type = "sine"; osc.frequency.setValueAtTime(620, now);
+            gain.gain.setValueAtTime(0.04, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+            osc.start(now); osc.stop(now + 0.09);
         } else {
-            osc.type = "sawtooth";
-            osc.frequency.setValueAtTime(210, now);
-            gain.gain.setValueAtTime(0.05, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-            osc.start(now);
-            osc.stop(now + 0.17);
+            osc.type = "sawtooth"; osc.frequency.setValueAtTime(210, now);
+            gain.gain.setValueAtTime(0.05, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+            osc.start(now); osc.stop(now + 0.17);
         }
     } catch (_) {}
 }
@@ -315,26 +408,21 @@ function showXpToast(msg) {
     div.className = "xp-toast";
     div.textContent = msg;
     area.appendChild(div);
-    setTimeout(() => div.remove(), 2600);
+    setTimeout(() => div.remove(), 2800);
 }
 
 async function toggleWordBookmark(wordId, btnEl) {
     try {
         const res = await fetch(`/api/words/${wordId}/bookmark`, { method: "POST" });
         const data = await res.json();
-        if (!res.ok || !data.ok) {
-            showXpToast(data.error || "Đăng nhập để đánh dấu từ khó.");
-            return null;
-        }
+        if (!res.ok || !data.ok) { showXpToast(data.error || "Đăng nhập để đánh dấu từ khó."); return null; }
         if (btnEl) {
             btnEl.innerHTML = `<i class="bi ${data.is_bookmarked ? 'bi-star-fill' : 'bi-star'}"></i>`;
             btnEl.classList.toggle("bookmarked", !!data.is_bookmarked);
         }
         showXpToast(data.is_bookmarked ? "Đã ghim vào danh sách từ khó" : "Đã bỏ ghim từ khó");
         return !!data.is_bookmarked;
-    } catch (_) {
-        return null;
-    }
+    } catch (_) { return null; }
 }
 
 async function recordPracticeProgress(wordId, mode, score, quality) {
@@ -350,17 +438,17 @@ async function recordPracticeProgress(wordId, mode, score, quality) {
         if (data && data.ok && !data.guest) {
             const coinEl = document.getElementById("globalCoins");
             const streakEl = document.getElementById("globalStreak");
+            const streakBig = document.getElementById("streakBigNum");
             const xpEl = document.getElementById("sidebarXpMeta");
             const goalText = document.getElementById("dailyGoalText");
             const goalFill = document.getElementById("dailyGoalFill");
             if (coinEl && data.coins !== undefined) coinEl.textContent = data.coins;
             if (streakEl && data.streak !== undefined) streakEl.textContent = data.streak;
+            if (streakBig && data.streak !== undefined) streakBig.textContent = data.streak;
             if (xpEl && data.level !== undefined) xpEl.textContent = `Cấp ${data.level} • ${data.xp} XP`;
             if (goalText && data.today_practiced !== undefined) goalText.textContent = `${data.today_practiced} / ${data.daily_goal} lượt`;
             if (goalFill && data.goal_pct !== undefined) goalFill.style.width = `${data.goal_pct}%`;
             showXpToast(`+${data.xp_delta} XP • +${data.coins_delta} Xu`);
         }
-    } catch (err) {
-        console.warn("Progress sync skipped:", err);
-    }
+    } catch (err) { console.warn("Progress sync skipped:", err); }
 }

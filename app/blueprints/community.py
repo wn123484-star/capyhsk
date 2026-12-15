@@ -1,11 +1,10 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, abort, send_file
 from flask_login import login_required, current_user
 from app.extensions import db
 from app.models.user import User
-from app.models.curriculum import Lesson
 from app.models.community import Feedback, Notification
 from app.services.study_service import StudyService
-from app.utils.uploads import save_uploaded_file
+from app.utils.uploads import save_uploaded_file, resolve_uploaded_file
 
 community_bp = Blueprint("community", __name__)
 
@@ -41,7 +40,7 @@ def submit_feedback():
         return redirect(url_for("community.feedback_page", lesson_id=lesson_id))
 
     try:
-        rel_path, orig_name, file_kind = save_uploaded_file(request.files.get("attachment"), "feedback")
+        rel_path, orig_name, file_kind = save_uploaded_file(request.files.get("attachment"), "feedback", private=True)
     except ValueError as err:
         flash(str(err), "danger")
         return redirect(url_for("community.feedback_page", lesson_id=lesson_id))
@@ -69,14 +68,25 @@ def submit_feedback():
                 category="feedback",
                 title=f"Phản hồi mới từ {current_user.full_name}",
                 content=f"Chủ đề: {subject}\n\n{message[:260]}",
-                image_path=rel_path if file_kind == "image" else None,
                 link_url=url_for("admin.dashboard") + "#feedbackSection",
             )
         )
 
     db.session.commit()
-    flash("Đã gửi phản hồi tới Quản trị viên! Bạn sẽ nhận thông báo ngay khi có phản hồi lại.", "success")
+    flash("Đã gửi phản hồi bảo mật tới Quản trị viên!", "success")
     return redirect(url_for("community.feedback_page"))
+
+
+@community_bp.route("/uploads/feedback/<int:fb_id>")
+@login_required
+def download_feedback_attachment(fb_id: int):
+    fb = db.get_or_404(Feedback, fb_id)
+    if not current_user.is_admin and fb.user_id != current_user.id:
+        abort(403)
+    target = resolve_uploaded_file(fb.attachment_path)
+    if not target:
+        abort(404)
+    return send_file(target, download_name=fb.attachment_name or target.name)
 
 
 @community_bp.route("/api/notifications/<int:notif_id>/read", methods=["POST"])

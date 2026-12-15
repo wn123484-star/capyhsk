@@ -16,6 +16,8 @@ instance/
 app/static/uploads/*
 !app/static/uploads/.gitkeep
 
+$null
+.coreforge_lab_meta.json
 .vscode/
 .idea/
 .DS_Store

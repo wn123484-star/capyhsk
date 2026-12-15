@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}Luyện Ghép Câu &amp; Điền Từ HSK 3 • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="studio-topbar">
+    <div>
+        <h1><i class="bi bi-puzzle-fill text-orange"></i> Luyện Ghép Câu (连词成句) &amp; Điền Chữ Hán</h1>
+        <p class="muted-text">Hai dạng bài sát đề thi viết HSK 3 nhất — tự động sinh từ kho câu ví dụ và ngữ pháp trong từng bài học.</p>
+    </div>
+    <form method="GET" action="{{ url_for('practice.sentence_practice') }}" class="inline-select-form">
+        <select name="lesson_id" onchange="this.form.submit()">
+            <option value="">Tất cả bài học</option>
+            {% for ls in lessons_all %}
+            <option value="{{ ls.id }}" {% if selected_lesson == ls.id %}selected{% endif %}>
+                Bài {{ ls.lesson_number }}: {{ ls.title_vi }}
+            </option>
+            {% endfor %}
+        </select>
+    </form>
+</div>
+
+<div class="scope-tabs">
+    <button type="button" class="scope-tab {% if initial_mode != 'fill' %}active{% endif %}" id="tabModeScramble" onclick="switchSentenceMode('scramble')">
+        <i class="bi bi-puzzle-fill"></i> Ghép từ thành câu (连词成句)
+    </button>
+    <button type="button" class="scope-tab {% if initial_mode == 'fill' %}active{% endif %}" id="tabModeFill" onclick="switchSentenceMode('fill')">
+        <i class="bi bi-input-cursor-text"></i> Điền chữ Hán theo Pinyin
+    </button>
+</div>
+
+<div id="sentenceArena" class="studio-card" style="max-width:780px; margin:0 auto;"></div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const EX_DATA = {{ exercises_json | tojson }};
+let curMode = {{ initial_mode | tojson }} === "fill" ? "fill" : "scramble";
+let curIdx = 0;
+let pickedIndices = [];
+let shuffledChunks = [];
+
+function switchSentenceMode(m) {
+    curMode = m;
+    curIdx = 0;
+    document.getElementById("tabModeScramble").classList.toggle("active", m === "scramble");
+    document.getElementById("tabModeFill").classList.toggle("active", m === "fill");
+    renderExercise();
+}
+
+function renderExercise() {
+    const arena = document.getElementById("sentenceArena");
+    const list = curMode === "scramble" ? (EX_DATA.scramble || []) : (EX_DATA.fill || []);
+    if (!list.length) {
+        arena.innerHTML = `<div class="empty-state-hero" style="margin-top:0;"><div class="empty-visual"><i class="bi bi-puzzle"></i></div><h3>Chưa có câu ví dụ phù hợp trong bài đã chọn</h3><p>Hãy chọn 'Tất cả bài học' hoặc bổ sung câu ví dụ cho từ vựng.</p></div>`;
+        return;
+    }
+
+    const item = list[curIdx % list.length];
+    if (curMode === "scramble") {
+        pickedIndices = [];
+        shuffledChunks = item.chunks.map((text, idx) => ({ text, idx })).sort(() => Math.random() - 0.5);
+        arena.innerHTML = `
+            <div class="word-progress-head" style="margin-bottom:14px;">
+                <span class="lesson-num-chip">Bài ${item.lesson_number}</span>
+                <span class="counter-pill">Câu ${(curIdx % list.length) + 1} / ${list.length}</span>
+            </div>
+            <div class="sentence-hint-box">
+                <div class="muted-small">Nghĩa cần ghép:</div>
+                <strong>${item.meaning_vi || "Sắp xếp các cụm từ dưới đây thành câu đúng ngữ pháp"}</strong>
+            </div>
+            <div class="answer-drop-zone" id="answerDropZone"><span class="muted-small">Nhấn vào từng cụm từ bên dưới theo đúng trật tự...</span></div>
+            <div class="chunk-bank" id="chunkBank"></div>
+            <div class="dictation-feedback" id="sentFeedback" style="margin-top:12px;"></div>
+            <div class="studio-nav-row">
+                <button type="button" class="btn-outline" onclick="clearPickedChunks()"><i class="bi bi-arrow-counterclockwise"></i> Xếp lại</button>
+                <div style="display:flex; gap:8px;">
+                    <button type="button" class="btn-primary" onclick="checkScramble()"><i class="bi bi-check2-circle"></i> Kiểm tra</button>
+                    <button type="button" class="btn-light" onclick="nextSentence()">Câu tiếp <i class="bi bi-arrow-right"></i></button>
+                </div>
+            </div>
+        `;
+        renderChunksUI();
+    } else {
+        arena.innerHTML = `
+            <div class="word-progress-head" style="margin-bottom:14px;">
+                <span class="lesson-num-chip">Bài ${item.lesson_number}</span>
+                <span class="counter-pill">Câu ${(curIdx % list.length) + 1} / ${list.length}</span>
+            </div>
+            <div class="fill-prompt-zh">${item.prompt_zh}</div>
+            <div class="sentence-hint-box" style="margin:12px 0;">
+                <div>Gợi ý Pinyin cần điền: <strong style="color:var(--orange); font-size:1.05rem;">${item.answer_pinyin}</strong> (${item.meaning_vi})</div>
+                ${item.example_vi ? `<div class="muted-small" style="margin-top:4px;">Dịch cả câu: ${item.example_vi}</div>` : ""}
+            </div>
+            <div class="dictation-row">
+                <input type="text" id="fillAnswerInput" placeholder="Gõ chữ Hán tương ứng với ${item.answer_pinyin}..." autocomplete="off">
+                <button type="button" class="btn-primary-sm" onclick="checkFill()">Chấm điểm</button>
+            </div>
+            <div class="dictation-feedback" id="sentFeedback" style="margin-top:12px;"></div>
+            <div class="studio-nav-row">
+                <button type="button" class="btn-outline" onclick="speakChinese(${JSON.stringify(item.full_zh)})"><i class="bi bi-volume-up-fill"></i> Nghe cả câu</button>
+                <button type="button" class="btn-primary" onclick="nextSentence()">Câu tiếp <i class="bi bi-arrow-right"></i></button>
+            </div>
+        `;
+        const inp = document.getElementById("fillAnswerInput");
+        if (inp) {
+            inp.focus();
+            inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); checkFill(); } });
+        }
+    }
+}
+
+function renderChunksUI() {
+    const zone = document.getElementById("answerDropZone");
+    const bank = document.getElementById("chunkBank");
+    zone.innerHTML = pickedIndices.length ? "" : '<span class="muted-small">Nhấn vào từng cụm từ bên dưới theo đúng trật tự...</span>';
+    pickedIndices.forEach((sIdx, pos) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chunk-chip picked";
+        b.textContent = shuffledChunks[sIdx].text;
+        b.onclick = () => { pickedIndices.splice(pos, 1); renderChunksUI(); };
+        zone.appendChild(b);
+    });
+    bank.innerHTML = "";
+    shuffledChunks.forEach((c, sIdx) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chunk-chip" + (pickedIndices.includes(sIdx) ? " used" : "");
+        b.textContent = c.text;
+        b.disabled = pickedIndices.includes(sIdx);
+        b.onclick = () => { pickedIndices.push(sIdx); renderChunksUI(); };
+        bank.appendChild(b);
+    });
+}
+
+function clearPickedChunks() { pickedIndices = []; renderChunksUI(); }
+
+function checkScramble() {
+    const item = EX_DATA.scramble[curIdx % EX_DATA.scramble.length];
+    const built = pickedIndices.map(i => shuffledChunks[i].text).join("");
+    const expected = item.sentence_zh.replace(/[。，！？、；：,\s.!?]/g, "");
+    const fb = document.getElementById("sentFeedback");
+    if (built === expected) {
+        playTone("complete");
+        fb.innerHTML = `<strong class="text-green"><i class="bi bi-check-circle-fill"></i> Chính xác!</strong> ${item.sentence_zh} <div class="muted-small">${item.pinyin}</div>`;
+        if (isAutoSpeakEnabled()) speakChinese(item.sentence_zh);
+        if (item.word_id > 0) recordPracticeProgress(item.word_id, "write", 100, 4);
+    } else {
+        playTone("wrong");
+        fb.innerHTML = `<span class="text-coral">Chưa khớp trật tự.</span> Đáp án chuẩn: <strong class="manage-zh">${item.sentence_zh}</strong>`;
+    }
+}
+
+function checkFill() {
+    const item = EX_DATA.fill[curIdx % EX_DATA.fill.length];
+    const val = (document.getElementById("fillAnswerInput").value || "").trim();
+    const fb = document.getElementById("sentFeedback");
+    if (val === item.answer_hanzi) {
+        playTone("complete");
+        fb.innerHTML = `<strong class="text-green"><i class="bi bi-check-circle-fill"></i> Chuẩn xác!</strong> ${item.full_zh}`;
+        if (isAutoSpeakEnabled()) speakChinese(item.full_zh);
+        if (item.word_id > 0) recordPracticeProgress(item.word_id, "write", 100, 4);
+    } else {
+        playTone("wrong");
+        fb.innerHTML = `<span class="text-coral">Chưa đúng.</span> Đáp án: <strong class="manage-zh">${item.answer_hanzi}</strong> (${item.answer_pinyin})`;
+    }
+}
+
+function nextSentence() { curIdx += 1; renderExercise(); }
+
+renderExercise();
+</script>
+{% endblock %}
