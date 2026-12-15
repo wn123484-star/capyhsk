@@ -29,6 +29,7 @@
             <h3><i class="bi bi-toggles2 text-green"></i> Công tắc Bật / Tắt Tính năng</h3>
         </div>
         <form method="POST" action="{{ url_for('admin.save_feature_flags') }}" style="margin-top:12px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="feature-toggle-grid">
                 {% for item in feature_meta %}
                 <label class="feature-switch-card">
@@ -91,6 +92,7 @@
 
         <!-- THEM 1 HOAC NHIEU KEY CUNG LUC -->
         <form method="POST" action="{{ url_for('admin.add_groq_keys') }}" class="stack-form" style="margin-top:14px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="two-col">
                 <label>Thêm Key mới (mỗi dòng 1 Key <code>gsk_...</code> để chạy xoay vòng)
                     <textarea name="groq_api_keys_bulk" id="groqKeyInput" rows="2" placeholder="gsk_key_1...&#10;gsk_key_2..."></textarea>
@@ -106,6 +108,7 @@
 
         <!-- CHON MO HINH, HAN MUC & KIEM TRA -->
         <form method="POST" action="{{ url_for('admin.save_groq_settings') }}" class="stack-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="two-col" style="align-items:end;">
                 <label>Mô hình chấm điểm đang chọn
                     <select name="groq_model" id="groqModelSelect">
