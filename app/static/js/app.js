@@ -121,6 +121,10 @@ function openEditWordModal(data) {
     document.getElementById("ewPinyin").value = data.pinyin || "";
     document.getElementById("ewMeaning").value = data.meaning_vi || "";
     document.getElementById("ewPos").value = data.pos || "";
+    const compEl = document.getElementById("ewComponents");
+    const useEl = document.getElementById("ewUsage");
+    if (compEl) compEl.value = data.components || "";
+    if (useEl) useEl.value = data.usage_note || "";
     document.getElementById("ewExZh").value = data.example_zh || "";
     document.getElementById("ewExPy").value = data.example_pinyin || "";
     document.getElementById("ewExVi").value = data.example_vi || "";

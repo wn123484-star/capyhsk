@@ -33,11 +33,26 @@ def _auto_migrate_sqlite_schema() -> None:
         ],
         "lessons": [
             ("course_id", "INTEGER"),
+            ("objectives", "TEXT NOT NULL DEFAULT ''"),
+            ("cultural_note", "TEXT NOT NULL DEFAULT ''"),
+            ("estimated_minutes", "INTEGER NOT NULL DEFAULT 25"),
             ("is_published", "BOOLEAN NOT NULL DEFAULT 1"),
             ("owner_user_id", "INTEGER"),
             ("created_at", "DATETIME"),
         ],
-        "vocab_words": [("created_at", "DATETIME")],
+        "vocab_words": [
+            ("components", "VARCHAR(200) NOT NULL DEFAULT ''"),
+            ("usage_note", "VARCHAR(300) NOT NULL DEFAULT ''"),
+            ("created_at", "DATETIME"),
+        ],
+        "grammar_points": [
+            ("examples_json", "TEXT NOT NULL DEFAULT ''"),
+            ("common_mistakes", "TEXT NOT NULL DEFAULT ''"),
+        ],
+        "dialogue_lines": [
+            ("section_title", "VARCHAR(120) NOT NULL DEFAULT 'Bài khóa 1'"),
+            ("context_note", "VARCHAR(250) NOT NULL DEFAULT ''"),
+        ],
         "user_word_progress": [
             ("mastery_level", "INTEGER NOT NULL DEFAULT 0"),
             ("ease_factor", "FLOAT NOT NULL DEFAULT 2.5"),

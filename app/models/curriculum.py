@@ -1,4 +1,5 @@
 from datetime import datetime, date, timezone
+import json
 from app.extensions import db
 
 
@@ -38,6 +39,9 @@ class Lesson(db.Model):
     category = db.Column(db.String(80), nullable=False, default="Lộ trình chung")
     difficulty = db.Column(db.Integer, nullable=False, default=3)
     description = db.Column(db.Text, nullable=True)
+    objectives = db.Column(db.Text, nullable=False, default="")
+    cultural_note = db.Column(db.Text, nullable=False, default="")
+    estimated_minutes = db.Column(db.Integer, nullable=False, default=25)
     is_published = db.Column(db.Boolean, nullable=False, default=True)
     owner_user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=_utc_now_naive)
@@ -46,6 +50,20 @@ class Lesson(db.Model):
     grammar_points = db.relationship("GrammarPoint", backref="lesson", lazy="dynamic", cascade="all, delete-orphan")
     dialogue_lines = db.relationship("DialogueLine", backref="lesson", lazy="dynamic", cascade="all, delete-orphan")
     materials = db.relationship("LessonMaterial", backref="lesson", lazy="dynamic", cascade="all, delete-orphan")
+
+    @property
+    def objectives_list(self) -> list[str]:
+        raw = (self.objectives or "").strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(x).strip() for x in parsed if str(x).strip()]
+            except Exception:
+                pass
+        return [line.strip(" -•\t") for line in raw.splitlines() if line.strip(" -•\t")]
 
 
 class VocabWord(db.Model):
@@ -61,6 +79,8 @@ class VocabWord(db.Model):
     example_pinyin = db.Column(db.String(300), nullable=False, default="")
     example_vi = db.Column(db.String(300), nullable=False, default="")
     writing_tip = db.Column(db.String(250), nullable=True)
+    components = db.Column(db.String(200), nullable=False, default="")
+    usage_note = db.Column(db.String(300), nullable=False, default="")
     is_custom = db.Column(db.Boolean, nullable=False, default=False)
     owner_user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=_utc_now_naive)
@@ -80,7 +100,38 @@ class GrammarPoint(db.Model):
     example_zh = db.Column(db.String(300), nullable=False, default="")
     example_pinyin = db.Column(db.String(300), nullable=False, default="")
     example_vi = db.Column(db.String(300), nullable=False, default="")
+    examples_json = db.Column(db.Text, nullable=False, default="")
+    common_mistakes = db.Column(db.Text, nullable=False, default="")
     note = db.Column(db.String(300), nullable=False, default="")
+
+    @property
+    def examples_list(self) -> list[dict]:
+        items: list[dict] = []
+        raw = (self.examples_json or "").strip()
+        if raw:
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    for ex in parsed:
+                        if isinstance(ex, dict) and (ex.get("zh") or ex.get("example_zh")):
+                            items.append(
+                                {
+                                    "zh": str(ex.get("zh") or ex.get("example_zh") or "").strip(),
+                                    "pinyin": str(ex.get("pinyin") or ex.get("example_pinyin") or "").strip(),
+                                    "vi": str(ex.get("vi") or ex.get("example_vi") or "").strip(),
+                                }
+                            )
+            except Exception:
+                pass
+        if not items and (self.example_zh or "").strip():
+            items.append(
+                {
+                    "zh": self.example_zh.strip(),
+                    "pinyin": (self.example_pinyin or "").strip(),
+                    "vi": (self.example_vi or "").strip(),
+                }
+            )
+        return items
 
 
 class DialogueLine(db.Model):
@@ -88,6 +139,8 @@ class DialogueLine(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     lesson_id = db.Column(db.Integer, db.ForeignKey("lessons.id", ondelete="CASCADE"), nullable=False, index=True)
+    section_title = db.Column(db.String(120), nullable=False, default="Bài khóa 1")
+    context_note = db.Column(db.String(250), nullable=False, default="")
     sort_order = db.Column(db.Integer, nullable=False, default=1)
     speaker = db.Column(db.String(80), nullable=False, default="")
     line_zh = db.Column(db.Text, nullable=False)

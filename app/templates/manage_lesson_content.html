@@ -16,6 +16,27 @@
     </div>
 </div>
 
+<!-- MUC TIEU & GHI CHU VAN HOA -->
+<section class="studio-card" style="margin-bottom:18px;">
+    <h3><i class="bi bi-stars text-orange"></i> Mục tiêu bài học &amp; Ghi chú văn hóa</h3>
+    <form method="POST" action="{{ url_for('manage.update_lesson_rich_meta', lesson_id=lesson.id) }}" class="stack-form" style="margin-top:10px;">
+        <div class="two-col">
+            <label>Mục tiêu bài học (mỗi dòng 1 mục tiêu)
+                <textarea name="objectives" rows="3" placeholder="Nắm vững câu chữ 把...">{{ lesson.objectives_list | join('\n') }}</textarea>
+            </label>
+            <label>Ghi chú văn hóa / Mẹo giao tiếp thực tế
+                <textarea name="cultural_note" rows="3" placeholder="Ghi chú bối cảnh sử dụng tự nhiên...">{{ lesson.cultural_note }}</textarea>
+            </label>
+        </div>
+        <div style="display:flex; align-items:end; gap:12px;">
+            <label style="max-width:200px;">Thời lượng dự kiến (phút)
+                <input type="number" name="estimated_minutes" value="{{ lesson.estimated_minutes or 25 }}" min="5">
+            </label>
+            <button type="submit" class="btn-primary">Lưu mục tiêu &amp; ghi chú</button>
+        </div>
+    </form>
+</section>
+
 <div class="manage-grid">
     <!-- 1. THEM TU VUNG LE -->
     <div class="studio-card">
@@ -31,12 +52,16 @@
                 <label>Nghĩa tiếng Việt *<input type="text" name="meaning_vi" required></label>
                 <label>Từ loại<input type="text" name="pos" value="Danh từ"></label>
             </div>
+            <div class="two-col">
+                <label>Chiết tự / Bộ thủ<input type="text" name="components" placeholder="VD: 穴 + 工"></label>
+                <label>Mẹo nhớ nét<input type="text" name="writing_tip"></label>
+            </div>
+            <label>Ghi chú cách dùng<input type="text" name="usage_note"></label>
             <label>Câu ví dụ tiếng Trung<input type="text" name="example_zh"></label>
             <div class="two-col">
                 <label>Pinyin ví dụ<input type="text" name="example_pinyin"></label>
                 <label>Dịch ví dụ<input type="text" name="example_vi"></label>
             </div>
-            <label>Mẹo nhớ nét<input type="text" name="writing_tip"></label>
             <button type="submit" class="btn-primary full-width">Thêm từ vựng</button>
         </form>
     </div>
@@ -46,22 +71,32 @@
         <h3><i class="bi bi-diagram-3-fill text-purple"></i> Thêm Điểm Ngữ pháp</h3>
         <form method="POST" action="{{ url_for('manage.add_grammar', lesson_id=lesson.id) }}" class="stack-form" style="margin-top:10px;">
             <label>Tên cấu trúc ngữ pháp *<input type="text" name="title" required></label>
-            <label>Công thức mẫu<input type="text" name="pattern" placeholder="VD: Chủ ngữ + 把 + Tân ngữ + Động từ"></label>
+            <label>Công thức mẫu<input type="text" name="pattern"></label>
             <label>Giải thích cách dùng<textarea name="explanation" rows="2"></textarea></label>
-            <label>Câu ví dụ chữ Hán<input type="text" name="example_zh"></label>
+            <label>Ví dụ 1 (chữ Hán)<input type="text" name="example_zh"></label>
             <div class="two-col">
-                <label>Pinyin ví dụ<input type="text" name="example_pinyin"></label>
-                <label>Dịch ví dụ<input type="text" name="example_vi"></label>
+                <label>Pinyin ví dụ 1<input type="text" name="example_pinyin"></label>
+                <label>Dịch ví dụ 1<input type="text" name="example_vi"></label>
             </div>
-            <label>Lưu ý tránh nhầm lẫn<input type="text" name="note"></label>
+            <label>Ví dụ 2 (tùy chọn)<input type="text" name="example2_zh"></label>
+            <div class="two-col">
+                <label>Pinyin ví dụ 2<input type="text" name="example2_pinyin"></label>
+                <label>Dịch ví dụ 2<input type="text" name="example2_vi"></label>
+            </div>
+            <label>Lỗi thường gặp (Sai → Đúng)<input type="text" name="common_mistakes"></label>
+            <label>Lưu ý bổ sung<input type="text" name="note"></label>
             <button type="submit" class="btn-primary full-width">Thêm ngữ pháp</button>
         </form>
     </div>
 
-    <!-- 3. THEM CAU BAI KHOA / HOI THOAI -->
+    <!-- 3. THEM CAU BAI KHOA -->
     <div class="studio-card">
         <h3><i class="bi bi-chat-quote-fill text-blue"></i> Thêm Câu Bài khóa / Hội thoại</h3>
         <form method="POST" action="{{ url_for('manage.add_dialogue', lesson_id=lesson.id) }}" class="stack-form" style="margin-top:10px;">
+            <div class="two-col">
+                <label>Tên đoạn bài khóa<input type="text" name="section_title" value="Bài khóa 1"></label>
+                <label>Bối cảnh hội thoại<input type="text" name="context_note" placeholder="VD: Tại phòng học"></label>
+            </div>
             <div class="two-col">
                 <label>Nhân vật nói<input type="text" name="speaker" placeholder="VD: Tiểu Minh"></label>
                 <label>Thứ tự câu<input type="number" name="sort_order" value="{{ dialogues|length + 1 }}" min="1"></label>
@@ -75,49 +110,38 @@
 
     <!-- 4. DINH KEM ANH / TAI LIEU -->
     <div class="studio-card">
-        <h3><i class="bi bi-paperclip text-orange"></i> Đính kèm Ảnh / Tài liệu bài học</h3>
+        <h3><i class="bi bi-paperclip text-orange"></i> Đính kèm Ảnh / Tài liệu</h3>
         <form method="POST" action="{{ url_for('manage.add_material', lesson_id=lesson.id) }}" enctype="multipart/form-data" class="stack-form" style="margin-top:10px;">
-            <label>Tiêu đề tài liệu<input type="text" name="title" placeholder="VD: Sơ đồ ngữ pháp Bài {{ lesson.lesson_number }}"></label>
+            <label>Tiêu đề tài liệu<input type="text" name="title"></label>
             <label>Mô tả ngắn<input type="text" name="description"></label>
-            <label>Chọn ảnh hoặc tệp (PNG, JPG, PDF, Word, Excel) *<input type="file" name="material_file" required></label>
+            <label>Chọn ảnh hoặc tệp *<input type="file" name="material_file" required></label>
             <button type="submit" class="btn-primary full-width">Tải lên bài học</button>
         </form>
     </div>
 </div>
 
-<!-- DANH SACH NOI DUNG HIEN CO TRONG BAI -->
+<!-- DANH SACH HIEN CO -->
 <section class="section-block">
-    <h3>Nội dung đã soạn trong Bài {{ lesson.lesson_number }}</h3>
-    <div class="manage-grid" style="margin-top:12px;">
+    <div class="manage-grid">
         <div class="studio-card">
             <h4>Ngữ pháp ({{ grammars|length }})</h4>
             {% for g in grammars %}
             <div class="sync-item" style="margin-top:8px;">
-                <div><strong>{{ g.title }}</strong><div class="muted-small">{{ g.pattern }}</div></div>
+                <div><strong>{{ g.title }}</strong><div class="muted-small">{{ g.examples_list|length }} ví dụ</div></div>
                 <form method="POST" action="{{ url_for('manage.delete_grammar', gid=g.id) }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
             </div>
             {% else %}<p class="muted-small">Chưa có điểm ngữ pháp.</p>{% endfor %}
         </div>
 
         <div class="studio-card">
-            <h4>Bài khóa hội thoại ({{ dialogues|length }})</h4>
+            <h4>Bài khóa ({{ dialogues|length }} câu)</h4>
             {% for d in dialogues %}
             <div class="sync-item" style="margin-top:8px;">
-                <div><strong>{{ d.speaker }}:</strong> {{ d.line_zh }}<div class="muted-small">{{ d.line_vi }}</div></div>
+                <div><span class="cat-mini-tag">{{ d.section_title }}</span> <strong>{{ d.speaker }}:</strong> {{ d.line_zh }}</div>
                 <form method="POST" action="{{ url_for('manage.delete_dialogue', did=d.id) }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
             </div>
             {% else %}<p class="muted-small">Chưa có câu hội thoại.</p>{% endfor %}
         </div>
-    </div>
-
-    <div class="studio-card" style="margin-top:16px;">
-        <h4>Tài liệu đính kèm ({{ materials|length }})</h4>
-        {% for m in materials %}
-        <div class="sync-item" style="margin-top:8px;">
-            <div><strong>{{ m.title }}</strong> ({{ m.file_name }})</div>
-            <form method="POST" action="{{ url_for('manage.delete_material', mid=m.id) }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
-        </div>
-        {% else %}<p class="muted-small">Chưa có tài liệu đính kèm.</p>{% endfor %}
     </div>
 </section>
 {% endblock %}

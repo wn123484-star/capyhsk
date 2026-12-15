@@ -5,10 +5,10 @@
 <div class="page-header-row">
     <div>
         <h1><i class="bi bi-database-fill-gear text-green"></i> Trung tâm Quản lý Học liệu (Admin)</h1>
-        <p class="muted-text">Bật/tắt hiển thị khóa học &amp; bài học, soạn nội dung chi tiết hoặc nhập hàng loạt JSON/CSV.</p>
+        <p class="muted-text">Bật/tắt hiển thị, soạn nội dung chi tiết hoặc nạp hàng loạt bằng trình kiểm tra JSON thông minh.</p>
     </div>
     <div class="header-action-group">
-        <a href="{{ url_for('manage.download_sample_json') }}" class="btn-outline"><i class="bi bi-filetype-json"></i> Tải JSON mẫu</a>
+        <a href="{{ url_for('manage.download_sample_json') }}" class="btn-outline"><i class="bi bi-filetype-json"></i> Tải JSON mẫu v6</a>
         <a href="{{ url_for('manage.export_data') }}" class="btn-outline"><i class="bi bi-download"></i> Sao lưu JSON</a>
         {% if empty_lessons_count > 0 %}
         <form method="POST" action="{{ url_for('manage.purge_empty_lessons') }}" onsubmit="return confirm('Xóa toàn bộ {{ empty_lessons_count }} bài trống?');">
@@ -18,6 +18,7 @@
     </div>
 </div>
 
+<!-- 1. QUAN LY KHOA HOC -->
 <section class="studio-card" style="margin-bottom: 18px;">
     <div class="roadmap-header">
         <div class="roadmap-title-wrap"><h3><i class="bi bi-collection-fill text-purple"></i> Khóa học / Giáo trình</h3><span class="count-chip">{{ courses|length }} khóa</span></div>
@@ -44,12 +45,76 @@
         </div>
         {% endfor %}
     </div>
-    {% else %}<p class="muted-text" style="margin:6px 0 0;">Chưa có khóa học cấp cha. Tạo khóa học để gom nhóm các bài học.</p>{% endif %}
+    {% else %}<p class="muted-text" style="margin:6px 0 0;">Chưa có khóa học cấp cha. Tạo khóa học hoặc nạp trực tiếp qua tệp JSON.</p>{% endif %}
 </section>
 
+<!-- 2. TRINH NAP JSON / CSV THONG MINH CO DRY-RUN PREVIEW -->
+<section class="studio-card json-studio-card" style="margin-bottom: 18px;">
+    <div class="roadmap-header">
+        <div class="roadmap-title-wrap">
+            <h3><i class="bi bi-cloud-upload-fill text-green"></i> Trình Nạp Dữ Liệu JSON / CSV Thông Minh</h3>
+            <span class="lesson-num-chip">Hỗ trợ Kiểm tra trước (Dry-Run)</span>
+        </div>
+        <div class="header-action-group">
+            <button type="button" class="btn-outline-sm" onclick="beautifyImportJson()"><i class="bi bi-magic"></i> Làm đẹp JSON</button>
+            <button type="button" class="btn-outline-sm" onclick="clearImportForm()"><i class="bi bi-eraser"></i> Xóa trắng</button>
+        </div>
+    </div>
+    <p class="muted-text" style="margin-bottom:14px;">Hỗ trợ nhập đồng thời: <strong>Khóa học + Bài học + Mục tiêu + Ghi chú văn hóa + Từ vựng (chiết tự) + Ngữ pháp (nhiều ví dụ &amp; lỗi hay sai) + Nhiều đoạn Bài khóa</strong>.</p>
+
+    <form method="POST" action="{{ url_for('manage.import_data') }}" enctype="multipart/form-data" id="smartImportForm" class="stack-form">
+        <div class="import-options-grid">
+            <label>Gắn vào khóa học (nếu tệp không ghi)
+                <select name="course_id" id="impCourseId">
+                    <option value="">Tự nhận theo tệp JSON</option>
+                    {% for c in courses %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}
+                </select>
+            </label>
+            <label>Định dạng dữ liệu
+                <select name="format" id="impFormat">
+                    <option value="json">JSON đầy đủ (Khuyên dùng)</option>
+                    <option value="csv">CSV bảng từ vựng</option>
+                </select>
+            </label>
+            <label>Cách xử lý khi trùng bài / trùng từ
+                <select name="conflict_mode" id="impConflictMode">
+                    <option value="update" selected>Cập nhật thông minh (Giữ tiến độ học viên)</option>
+                    <option value="skip">Chỉ thêm mục mới (Bỏ qua mục đã có)</option>
+                    <option value="replace">Ghi đè sạch nội dung bài học</option>
+                </select>
+            </label>
+        </div>
+
+        <!-- VUNG KEO THA TEP -->
+        <label class="dropzone-box" id="importDropzone">
+            <input type="file" name="data_file" id="impFileInput" accept=".json,.csv" style="display:none;">
+            <i class="bi bi-file-earmark-arrow-up-fill dropzone-ic"></i>
+            <div id="dropzoneLabel"><strong>Nhấn để chọn tệp .JSON / .CSV</strong> hoặc kéo thả tệp vào khung này</div>
+            <small class="muted-small">Hệ thống tự đọc nội dung tệp để bạn xem trước ngay bên dưới</small>
+        </label>
+
+        <label>Nội dung JSON / CSV (có thể chỉnh sửa trực tiếp trước khi nạp)
+            <textarea name="raw_data" id="impRawData" rows="8" class="code-textarea" placeholder='Dán nội dung JSON vào đây hoặc tải tệp JSON mẫu v6 ở góc trên để xem cấu trúc chuẩn...'></textarea>
+        </label>
+
+        <div class="import-action-row">
+            <button type="button" class="btn-outline" id="previewImportBtn" onclick="runImportPreview()">
+                <i class="bi bi-search"></i> Kiểm tra &amp; Xem trước (Dry-Run)
+            </button>
+            <button type="submit" class="btn-primary" id="commitImportBtn">
+                <i class="bi bi-check2-circle"></i> Nạp chính thức vào CSDL
+            </button>
+        </div>
+    </form>
+
+    <!-- KHUNG HIEN THI KET QUA DRY-RUN -->
+    <div id="importPreviewBox" class="preview-result-box" style="display:none;"></div>
+</section>
+
+<!-- 3. TAO BAI HOC LE & DANH SACH BAI HOC -->
 <div class="manage-grid">
     <div class="studio-card">
-        <h3><i class="bi bi-journal-plus text-blue"></i> Tạo Bài học mới</h3>
+        <h3><i class="bi bi-journal-plus text-blue"></i> Tạo nhanh Bài học lẻ</h3>
         <form method="POST" action="{{ url_for('manage.create_lesson') }}" class="stack-form" style="margin-top:12px;">
             <div class="two-col">
                 <label>Khóa học<select name="course_id"><option value="">Chưa gắn khóa</option>{% for c in courses %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}</select></label>
@@ -65,61 +130,49 @@
             </div>
             <div class="two-col">
                 <label>Nhóm hiển thị<input type="text" name="category" value="Lộ trình chính"></label>
-                <label>Trọng tâm ngữ pháp<input type="text" name="grammar_focus"></label>
+                <label>Thời lượng (phút)<input type="number" name="estimated_minutes" value="25" min="5"></label>
             </div>
+            <label>Trọng tâm ngữ pháp<input type="text" name="grammar_focus"></label>
             <label class="checkbox-row"><input type="checkbox" name="is_published" checked><span>Bật công khai ngay cho học viên</span></label>
             <button type="submit" class="btn-primary full-width">Tạo bài học</button>
         </form>
     </div>
 
     <div class="studio-card">
-        <h3><i class="bi bi-cloud-upload-fill text-green"></i> Nhập hàng loạt (JSON / CSV)</h3>
-        <p class="muted-text">Hỗ trợ nhập đồng thời Từ vựng, Điểm ngữ pháp và Bài khóa hội thoại qua tệp JSON.</p>
-        <form method="POST" action="{{ url_for('manage.import_data') }}" enctype="multipart/form-data" class="stack-form">
-            <div class="two-col">
-                <label>Gắn vào khóa học<select name="course_id"><option value="">Tự nhận theo tệp</option>{% for c in courses %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}</select></label>
-                <label>Định dạng<select name="format"><option value="json">JSON (Đầy đủ)</option><option value="csv">CSV (Từ vựng)</option></select></label>
+        <div class="roadmap-header">
+            <div class="roadmap-title-wrap"><h3>Danh sách bài học</h3><span class="count-chip">{{ lessons|length }} bài • {{ words_count }} từ</span></div>
+        </div>
+        {% if lessons %}
+        <div class="manage-lesson-list" style="max-height:460px; overflow-y:auto; padding-right:4px;">
+            {% for ls in lessons %}
+            <div class="manage-lesson-row">
+                <div>
+                    <div class="lesson-hero-tags">
+                        <span class="lesson-num-chip">Bài {{ ls.lesson_number }}</span>
+                        {% if ls.course %}<span class="cat-mini-tag">{{ ls.course.code }}</span>{% endif %}
+                        <span class="cat-mini-tag">{{ word_counts.get(ls.id, 0) }} từ</span>
+                        <span class="status-pill {{ 'status-active' if ls.is_published else 'status-locked' }}">{{ 'Bật' if ls.is_published else 'Ẩn' }}</span>
+                    </div>
+                    <strong class="manage-zh">{{ ls.title_zh }}</strong> — <span>{{ ls.title_vi }}</span>
+                </div>
+                <div class="vocab-actions">
+                    <a href="{{ url_for('manage.lesson_builder', lesson_id=ls.id) }}" class="btn-primary-sm"><i class="bi bi-layers"></i> Soạn</a>
+                    <form method="POST" action="{{ url_for('manage.toggle_lesson_publish', lesson_id=ls.id) }}">
+                        <button type="submit" class="icon-circle-btn" title="Bật / Ẩn bài"><i class="bi {{ 'bi-eye-fill text-green' if ls.is_published else 'bi-eye-slash' }}"></i></button>
+                    </form>
+                    <button type="button" class="icon-circle-btn" onclick='openEditLessonModal({{ {"id": ls.id, "course_id": ls.course_id or "", "title_zh": ls.title_zh, "title_pinyin": ls.title_pinyin, "title_vi": ls.title_vi, "grammar_focus": ls.grammar_focus, "category": ls.category, "difficulty": ls.difficulty} | tojson }})' title="Sửa"><i class="bi bi-pencil-square"></i></button>
+                    <form method="POST" action="{{ url_for('manage.delete_lesson', lesson_id=ls.id) }}" onsubmit="return confirm('Xóa Bài {{ ls.lesson_number }}?');"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa"><i class="bi bi-trash3"></i></button></form>
+                </div>
             </div>
-            <label>Chọn tệp (.json / .csv)<input type="file" name="data_file" accept=".json,.csv"></label>
-            <label>Hoặc dán nội dung JSON / CSV<textarea name="raw_data" rows="4"></textarea></label>
-            <button type="submit" class="btn-primary full-width">Thực hiện nhập dữ liệu</button>
-        </form>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-inbox"></i></div><h3>Kho học liệu hiện đang trống</h3></div>
+        {% endif %}
     </div>
 </div>
 
-<section class="section-block">
-    <div class="roadmap-header"><div class="roadmap-title-wrap"><h3>Danh sách bài học</h3><span class="count-chip">{{ lessons|length }} bài • {{ words_count }} từ</span></div></div>
-    {% if lessons %}
-    <div class="manage-lesson-list">
-        {% for ls in lessons %}
-        <div class="manage-lesson-row">
-            <div>
-                <div class="lesson-hero-tags">
-                    <span class="lesson-num-chip">Bài {{ ls.lesson_number }}</span>
-                    {% if ls.course %}<span class="cat-mini-tag">{{ ls.course.title }}</span>{% endif %}
-                    <span class="cat-mini-tag">{{ word_counts.get(ls.id, 0) }} từ</span>
-                    <span class="status-pill {{ 'status-active' if ls.is_published else 'status-locked' }}">{{ 'Đang bật' if ls.is_published else 'Đang ẩn' }}</span>
-                </div>
-                <strong class="manage-zh">{{ ls.title_zh }}</strong> — <span>{{ ls.title_vi }}</span>
-            </div>
-            <div class="vocab-actions">
-                <a href="{{ url_for('manage.lesson_builder', lesson_id=ls.id) }}" class="btn-primary-sm"><i class="bi bi-layers"></i> Soạn nội dung</a>
-                <form method="POST" action="{{ url_for('manage.toggle_lesson_publish', lesson_id=ls.id) }}">
-                    <button type="submit" class="icon-circle-btn" title="{{ 'Ẩn bài học' if ls.is_published else 'Bật công khai bài học' }}">
-                        <i class="bi {{ 'bi-eye-fill text-green' if ls.is_published else 'bi-eye-slash' }}"></i>
-                    </button>
-                </form>
-                <button type="button" class="icon-circle-btn" onclick='openEditLessonModal({{ {"id": ls.id, "course_id": ls.course_id or "", "title_zh": ls.title_zh, "title_pinyin": ls.title_pinyin, "title_vi": ls.title_vi, "grammar_focus": ls.grammar_focus, "category": ls.category, "difficulty": ls.difficulty} | tojson }})' title="Sửa tiêu đề bài"><i class="bi bi-pencil-square"></i></button>
-                <form method="POST" action="{{ url_for('manage.delete_lesson', lesson_id=ls.id) }}" onsubmit="return confirm('Xóa Bài {{ ls.lesson_number }}?');"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa bài"><i class="bi bi-trash3"></i></button></form>
-            </div>
-        </div>
-        {% endfor %}
-    </div>
-    {% else %}
-    <div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-inbox"></i></div><h3>Kho học liệu hiện đang trống</h3></div>
-    {% endif %}
-</section>
-
+<!-- MODALS -->
 <div class="modal-backdrop" id="createCourseModal">
     <div class="modal-box">
         <div class="modal-head"><h3><i class="bi bi-collection-fill"></i> Tạo Khóa học</h3><button type="button" onclick="closeModal('createCourseModal')"><i class="bi bi-x-lg"></i></button></div>
@@ -149,4 +202,118 @@
         </form>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const fileInput = document.getElementById("impFileInput");
+const dropzone = document.getElementById("importDropzone");
+const rawArea = document.getElementById("impRawData");
+const fmtSelect = document.getElementById("impFormat");
+
+function handleSelectedFile(file) {
+    if (!file) return;
+    document.getElementById("dropzoneLabel").innerHTML = `<strong class="text-green"><i class="bi bi-check-circle-fill"></i> Đã chọn: ${file.name}</strong> (${(file.size / 1024).toFixed(1)} KB)`;
+    if (file.name.toLowerCase().endsWith(".csv")) fmtSelect.value = "csv";
+    if (file.name.toLowerCase().endsWith(".json")) fmtSelect.value = "json";
+    const reader = new FileReader();
+    reader.onload = () => {
+        rawArea.value = reader.result || "";
+        runImportPreview();
+    };
+    reader.readAsText(file, "utf-8");
+}
+
+if (fileInput) {
+    fileInput.addEventListener("change", (e) => handleSelectedFile(e.target.files[0]));
+}
+if (dropzone) {
+    ["dragenter", "dragover"].forEach(ev => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.add("drag-over"); }));
+    ["dragleave", "drop"].forEach(ev => dropzone.addEventListener(ev, (e) => { e.preventDefault(); dropzone.classList.remove("drag-over"); }));
+    dropzone.addEventListener("drop", (e) => {
+        const f = e.dataTransfer.files[0];
+        if (f) {
+            const dt = new DataTransfer();
+            dt.items.add(f);
+            fileInput.files = dt.files;
+            handleSelectedFile(f);
+        }
+    });
+}
+
+function beautifyImportJson() {
+    if (!rawArea.value.trim()) return;
+    try {
+        const obj = JSON.parse(rawArea.value);
+        rawArea.value = JSON.stringify(obj, null, 2);
+        showXpToast("Đã căn chỉnh JSON chuẩn đẹp!");
+    } catch (err) {
+        showXpToast("JSON chưa hợp lệ: " + err.message);
+    }
+}
+
+function clearImportForm() {
+    rawArea.value = "";
+    fileInput.value = "";
+    document.getElementById("dropzoneLabel").innerHTML = "<strong>Nhấn để chọn tệp .JSON / .CSV</strong> hoặc kéo thả tệp vào khung này";
+    document.getElementById("importPreviewBox").style.display = "none";
+}
+
+async function runImportPreview() {
+    const box = document.getElementById("importPreviewBox");
+    box.style.display = "block";
+    box.innerHTML = `<div class="muted-text"><i class="bi bi-hourglass-split"></i> Đang phân tích cấu trúc dữ liệu...</div>`;
+
+    const fd = new FormData();
+    fd.append("course_id", document.getElementById("impCourseId").value);
+    fd.append("format", fmtSelect.value);
+    fd.append("conflict_mode", document.getElementById("impConflictMode").value);
+    fd.append("raw_data", rawArea.value);
+
+    try {
+        const res = await fetch("{{ url_for('manage.api_import_preview') }}", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!data.ok) {
+            box.innerHTML = `<div class="preview-error-card"><strong><i class="bi bi-x-octagon-fill"></i> Phát hiện lỗi cấu trúc:</strong><ul>${(data.errors || []).map(e => `<li>${e}</li>`).join("")}</ul></div>`;
+            return;
+        }
+        const s = data.stats;
+        const warnHtml = (data.warnings && data.warnings.length)
+            ? `<div class="preview-warn-card"><strong><i class="bi bi-exclamation-triangle-fill"></i> Lưu ý:</strong><ul>${data.warnings.map(w => `<li>${w}</li>`).join("")}</ul></div>`
+            : "";
+        const rowsHtml = (data.lessons_preview || []).map(ls => `
+            <tr>
+                <td><strong>Bài ${ls.lesson_number}</strong></td>
+                <td><span class="manage-zh">${ls.title_zh}</span> — ${ls.title_vi}</td>
+                <td><span class="cat-mini-tag">${ls.action}</span></td>
+                <td>${ls.words_count} từ</td>
+                <td>${ls.grammar_count} ngữ pháp</td>
+                <td>${ls.dialogues_count} câu</td>
+            </tr>
+        `).join("");
+
+        box.innerHTML = `
+            <div class="preview-ok-head"><i class="bi bi-check-circle-fill text-green"></i> Dữ liệu hợp lệ — Sẵn sàng nạp vào cơ sở dữ liệu!</div>
+            <div class="preview-stat-pills">
+                <span class="cat-mini-tag">Khóa mới: +${s.courses_new}</span>
+                <span class="cat-mini-tag">Bài mới: +${s.lessons_new}</span>
+                <span class="cat-mini-tag">Bài đã có: ${s.lessons_existing}</span>
+                <span class="cat-mini-tag">Từ mới: +${s.words_new}</span>
+                <span class="cat-mini-tag">Từ trùng: ${s.words_existing}</span>
+                <span class="cat-mini-tag">Ngữ pháp: ${s.grammar_total}</span>
+                <span class="cat-mini-tag">Câu hội thoại: ${s.dialogues_total}</span>
+            </div>
+            ${warnHtml}
+            <div class="table-responsive" style="margin-top:10px;">
+                <table class="data-table">
+                    <thead><tr><th>Số bài</th><th>Tiêu đề</th><th>Hành động</th><th>Từ vựng</th><th>Ngữ pháp</th><th>Bài khóa</th></tr></thead>
+                    <tbody>${rowsHtml}</tbody>
+                </table>
+            </div>
+        `;
+    } catch (err) {
+        box.innerHTML = `<div class="preview-error-card">Lỗi kết nối máy chủ kiểm thử: ${err}</div>`;
+    }
+}
+</script>
 {% endblock %}

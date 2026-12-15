@@ -20,6 +20,86 @@ def _utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def _normalize_objectives(raw) -> str:
+    if isinstance(raw, list):
+        cleaned = [str(x).strip() for x in raw if str(x).strip()]
+        return json.dumps(cleaned, ensure_ascii=False) if cleaned else ""
+    return str(raw or "").strip()
+
+
+def _normalize_grammar_examples(g: dict) -> tuple[str, str, str, str]:
+    examples = []
+    raw_list = g.get("examples")
+    if isinstance(raw_list, list):
+        for ex in raw_list:
+            if isinstance(ex, dict) and (ex.get("zh") or ex.get("example_zh")):
+                examples.append(
+                    {
+                        "zh": str(ex.get("zh") or ex.get("example_zh") or "").strip(),
+                        "pinyin": str(ex.get("pinyin") or ex.get("example_pinyin") or "").strip(),
+                        "vi": str(ex.get("vi") or ex.get("example_vi") or "").strip(),
+                    }
+                )
+    ex_zh = str(g.get("example_zh") or "").strip()
+    ex_py = str(g.get("example_pinyin") or "").strip()
+    ex_vi = str(g.get("example_vi") or "").strip()
+    if not examples and ex_zh:
+        examples.append({"zh": ex_zh, "pinyin": ex_py, "vi": ex_vi})
+    if examples and not ex_zh:
+        ex_zh = examples[0]["zh"]
+        ex_py = examples[0]["pinyin"]
+        ex_vi = examples[0]["vi"]
+    return ex_zh, ex_py, ex_vi, (json.dumps(examples, ensure_ascii=False) if examples else "")
+
+
+def _flatten_dialogues(entry: dict) -> list[dict]:
+    lines: list[dict] = []
+    sections = entry.get("dialogue_sections")
+    if isinstance(sections, list):
+        for s_idx, sec in enumerate(sections, start=1):
+            if not isinstance(sec, dict):
+                continue
+            sec_title = str(sec.get("title") or sec.get("section_title") or f"Bài khóa {s_idx}").strip()
+            sec_ctx = str(sec.get("context") or sec.get("context_note") or "").strip()
+            for l_idx, line in enumerate(sec.get("lines") or [], start=1):
+                if not isinstance(line, dict):
+                    continue
+                zh = str(line.get("line_zh") or line.get("zh") or "").strip()
+                if not zh:
+                    continue
+                lines.append(
+                    {
+                        "section_title": sec_title,
+                        "context_note": str(line.get("context_note") or sec_ctx).strip(),
+                        "sort_order": int(line.get("sort_order") or l_idx),
+                        "speaker": str(line.get("speaker") or "").strip(),
+                        "line_zh": zh,
+                        "line_pinyin": str(line.get("line_pinyin") or line.get("pinyin") or "").strip(),
+                        "line_vi": str(line.get("line_vi") or line.get("vi") or "").strip(),
+                    }
+                )
+    raw_dialogues = entry.get("dialogues")
+    if isinstance(raw_dialogues, list):
+        for idx, d in enumerate(raw_dialogues, start=1):
+            if not isinstance(d, dict):
+                continue
+            zh = str(d.get("line_zh") or d.get("zh") or "").strip()
+            if not zh:
+                continue
+            lines.append(
+                {
+                    "section_title": str(d.get("section_title") or "Bài khóa 1").strip(),
+                    "context_note": str(d.get("context_note") or "").strip(),
+                    "sort_order": int(d.get("sort_order") or idx),
+                    "speaker": str(d.get("speaker") or "").strip(),
+                    "line_zh": zh,
+                    "line_pinyin": str(d.get("line_pinyin") or d.get("pinyin") or "").strip(),
+                    "line_vi": str(d.get("line_vi") or d.get("vi") or "").strip(),
+                }
+            )
+    return lines
+
+
 class StudyService:
     @staticmethod
     def is_admin(user: User | None) -> bool:
@@ -348,162 +428,429 @@ class StudyService:
         return {"chart_rows": chart_rows, "hard_words": hard_words, "mastery_dist": mastery_dist}
 
     @staticmethod
-    def bulk_import_data(user: User, raw_text: str, fmt: str = "json", default_course_id: int | None = None) -> tuple[bool, str]:
+    def parse_import_payload(raw_text: str, fmt: str = "json") -> tuple[list[dict], list[str], list[str]]:
         text_data = (raw_text or "").strip()
-        if not text_data:
-            return False, "Nội dung nhập đang trống."
+        errors: list[str] = []
+        warnings: list[str] = []
+        normalized: list[dict] = []
 
+        if not text_data:
+            return [], ["Nội dung nhập đang trống."], []
+
+        if fmt == "json":
+            try:
+                payload = json.loads(text_data)
+            except json.JSONDecodeError as exc:
+                return [], [f"Lỗi cú pháp JSON tại dòng {exc.lineno}, cột {exc.colno}: {exc.msg}"], []
+
+            top_course = {}
+            if isinstance(payload, dict):
+                if "course" in payload and isinstance(payload["course"], dict):
+                    top_course = payload["course"]
+                if "lessons" in payload and isinstance(payload["lessons"], list):
+                    raw_list = payload["lessons"]
+                elif "lesson_number" in payload:
+                    raw_list = [payload]
+                else:
+                    return [], ["Tệp JSON cần có khóa 'lessons' (danh sách bài học) hoặc là một mảng [...] bài học."], []
+            elif isinstance(payload, list):
+                raw_list = payload
+            else:
+                return [], ["Cấu trúc JSON gốc phải là Object hoặc Array."], []
+
+            grouped_flat_words: dict[tuple[str, int], dict] = {}
+            for idx, entry in enumerate(raw_list, start=1):
+                if not isinstance(entry, dict):
+                    warnings.append(f"Mục #{idx} không phải đối tượng hợp lệ, đã bỏ qua.")
+                    continue
+                if "hanzi" in entry and not any(k in entry for k in ("words", "grammar_points", "dialogues", "dialogue_sections")):
+                    code = str(entry.get("course_code") or top_course.get("code") or "").strip().upper()
+                    try:
+                        lnum = int(entry.get("lesson_number") or 1)
+                    except (TypeError, ValueError):
+                        lnum = 1
+                    bucket = grouped_flat_words.setdefault(
+                        (code, lnum),
+                        {
+                            "course_code": code,
+                            "course_title": str(entry.get("course_title") or top_course.get("title") or code).strip(),
+                            "language": str(entry.get("language") or top_course.get("language") or "Tiếng Trung").strip(),
+                            "level_label": str(entry.get("level_label") or top_course.get("level_label") or "Chuẩn").strip(),
+                            "lesson_number": lnum,
+                            "title_zh": str(entry.get("title_zh") or f"第{lnum}课").strip(),
+                            "title_pinyin": str(entry.get("title_pinyin") or "").strip(),
+                            "title_vi": str(entry.get("title_vi") or f"Bài {lnum}").strip(),
+                            "words": [],
+                            "grammar_points": [],
+                            "dialogues": [],
+                        },
+                    )
+                    bucket["words"].append(entry)
+                else:
+                    merged = dict(entry)
+                    if top_course:
+                        merged.setdefault("course_code", top_course.get("code", ""))
+                        merged.setdefault("course_title", top_course.get("title", ""))
+                        merged.setdefault("language", top_course.get("language", "Tiếng Trung"))
+                        merged.setdefault("level_label", top_course.get("level_label", "Chuẩn"))
+                    try:
+                        lnum = int(merged.get("lesson_number") or 0)
+                    except (TypeError, ValueError):
+                        lnum = 0
+                    if lnum <= 0:
+                        errors.append(f"Bài học thứ #{idx} thiếu 'lesson_number' hợp lệ (số nguyên dương).")
+                        continue
+                    merged["lesson_number"] = lnum
+                    merged["_flat_dialogues"] = _flatten_dialogues(merged)
+                    normalized.append(merged)
+
+            for item in grouped_flat_words.values():
+                item["_flat_dialogues"] = []
+                normalized.append(item)
+        else:
+            try:
+                rows = list(csv.DictReader(io.StringIO(text_data)))
+            except Exception as exc:
+                return [], [f"Không đọc được định dạng CSV: {exc}"], []
+            if not rows:
+                return [], ["Tệp CSV không có dòng dữ liệu nào."], []
+            buckets: dict[tuple[str, int], dict] = {}
+            for r_idx, row in enumerate(rows, start=2):
+                hanzi = (row.get("hanzi") or "").strip()
+                meaning = (row.get("meaning_vi") or "").strip()
+                if not hanzi or not meaning:
+                    warnings.append(f"Dòng CSV #{r_idx} thiếu hanzi hoặc meaning_vi, đã bỏ qua.")
+                    continue
+                code = (row.get("course_code") or "").strip().upper()
+                try:
+                    lnum = int(row.get("lesson_number") or 1)
+                except (TypeError, ValueError):
+                    lnum = 1
+                b = buckets.setdefault(
+                    (code, lnum),
+                    {
+                        "course_code": code,
+                        "course_title": (row.get("course_title") or code).strip(),
+                        "lesson_number": lnum,
+                        "title_zh": (row.get("title_zh") or f"第{lnum}课").strip(),
+                        "title_pinyin": (row.get("title_pinyin") or "").strip(),
+                        "title_vi": (row.get("title_vi") or f"Bài {lnum}").strip(),
+                        "grammar_focus": (row.get("grammar_focus") or "").strip(),
+                        "category": (row.get("category") or "Lộ trình chính").strip(),
+                        "words": [],
+                        "grammar_points": [],
+                        "_flat_dialogues": [],
+                    },
+                )
+                b["words"].append(row)
+            normalized.extend(buckets.values())
+
+        if not normalized and not errors:
+            errors.append("Không tìm thấy bài học hoặc từ vựng hợp lệ nào trong dữ liệu.")
+        return normalized, errors, warnings
+
+    @staticmethod
+    def preview_import_data(
+        raw_text: str,
+        fmt: str = "json",
+        default_course_id: int | None = None,
+        conflict_mode: str = "update",
+    ) -> dict:
+        entries, errors, warnings = StudyService.parse_import_payload(raw_text, fmt=fmt)
+        if errors:
+            return {"ok": False, "errors": errors, "warnings": warnings}
+
+        stats = {
+            "courses_new": 0,
+            "lessons_new": 0,
+            "lessons_existing": 0,
+            "words_new": 0,
+            "words_existing": 0,
+            "grammar_total": 0,
+            "dialogues_total": 0,
+        }
+        seen_new_courses: set[str] = set()
+        lessons_preview: list[dict] = []
+
+        for entry in entries:
+            code = str(entry.get("course_code") or "").strip().upper()
+            cid = default_course_id
+            if code:
+                existing_course = Course.query.filter_by(code=code).first()
+                if existing_course:
+                    cid = existing_course.id
+                else:
+                    cid = None
+                    if code not in seen_new_courses:
+                        seen_new_courses.add(code)
+                        stats["courses_new"] += 1
+
+            lnum = int(entry["lesson_number"])
+            existing_ls = Lesson.query.filter_by(course_id=cid, lesson_number=lnum).first() if (cid is not None or not code) else None
+            if existing_ls:
+                stats["lessons_existing"] += 1
+                action_label = "Ghi đè nội dung" if conflict_mode == "replace" else ("Cập nhật bổ sung" if conflict_mode == "update" else "Chỉ thêm mục mới")
+            else:
+                stats["lessons_new"] += 1
+                action_label = "Tạo bài mới"
+
+            words_in = [w for w in (entry.get("words") or []) if isinstance(w, dict) and str(w.get("hanzi") or "").strip() and str(w.get("meaning_vi") or "").strip()]
+            existing_hanzi = {w.hanzi for w in existing_ls.words.all()} if existing_ls else set()
+            w_new = sum(1 for w in words_in if str(w.get("hanzi")).strip() not in existing_hanzi)
+            w_dup = len(words_in) - w_new
+            stats["words_new"] += w_new
+            stats["words_existing"] += w_dup
+
+            grammars_in = [g for g in (entry.get("grammar_points") or []) if isinstance(g, dict) and str(g.get("title") or "").strip()]
+            dialogues_in = entry.get("_flat_dialogues") or []
+            stats["grammar_total"] += len(grammars_in)
+            stats["dialogues_total"] += len(dialogues_in)
+
+            lessons_preview.append(
+                {
+                    "lesson_number": lnum,
+                    "title_zh": str(entry.get("title_zh") or f"第{lnum}课").strip(),
+                    "title_vi": str(entry.get("title_vi") or f"Bài {lnum}").strip(),
+                    "course_code": code or "Theo bộ chọn",
+                    "action": action_label,
+                    "words_count": len(words_in),
+                    "grammar_count": len(grammars_in),
+                    "dialogues_count": len(dialogues_in),
+                }
+            )
+
+        if conflict_mode == "replace" and stats["lessons_existing"] > 0:
+            warnings.append("Chế độ 'Ghi đè sạch' sẽ thay mới hoàn toàn ngữ pháp, bài khóa và từ công khai của các bài đã tồn tại trong tệp này.")
+
+        return {
+            "ok": True,
+            "errors": [],
+            "warnings": warnings,
+            "stats": stats,
+            "lessons_preview": lessons_preview,
+        }
+
+    @staticmethod
+    def bulk_import_data(
+        user: User,
+        raw_text: str,
+        fmt: str = "json",
+        default_course_id: int | None = None,
+        conflict_mode: str = "update",
+    ) -> tuple[bool, str]:
+        entries, errors, _warnings = StudyService.parse_import_payload(raw_text, fmt=fmt)
+        if errors:
+            return False, errors[0]
+
+        conflict_mode = conflict_mode if conflict_mode in ("update", "skip", "replace") else "update"
         created_courses = 0
         created_lessons = 0
+        updated_lessons = 0
         created_words = 0
+        updated_words = 0
         created_grammar = 0
         created_dialogues = 0
 
-        def _get_or_create_course(item: dict) -> int | None:
-            nonlocal created_courses
-            code = str(item.get("course_code") or "").strip().upper()
-            if not code:
-                return default_course_id
-            course = Course.query.filter_by(code=code).first()
-            if not course:
-                course = Course(
-                    code=code,
-                    title=str(item.get("course_title") or code).strip(),
-                    language=str(item.get("language") or "Tiếng Trung").strip(),
-                    level_label=str(item.get("level_label") or "Chuẩn").strip(),
-                    is_published=True,
-                )
-                db.session.add(course)
-                db.session.flush()
-                created_courses += 1
-            return course.id
-
-        def _get_or_create_lesson(item: dict) -> Lesson:
-            nonlocal created_lessons
-            cid = _get_or_create_course(item)
-            lnum = int(item.get("lesson_number") or 1)
-            ls = Lesson.query.filter_by(course_id=cid, lesson_number=lnum).first()
-            if not ls:
-                ls = Lesson(
-                    course_id=cid,
-                    lesson_number=lnum,
-                    title_zh=str(item.get("title_zh") or f"第{lnum}课").strip(),
-                    title_pinyin=str(item.get("title_pinyin") or "").strip(),
-                    title_vi=str(item.get("title_vi") or f"Bài {lnum}").strip(),
-                    grammar_focus=str(item.get("grammar_focus") or "").strip(),
-                    category=str(item.get("category") or "Lộ trình chính").strip(),
-                    difficulty=min(5, max(1, int(item.get("difficulty") or 3))),
-                    description=str(item.get("description") or "").strip(),
-                    is_published=bool(item.get("is_published", True)),
-                    owner_user_id=user.id,
-                )
-                db.session.add(ls)
-                db.session.flush()
-                created_lessons += 1
-            return ls
-
-        def _add_word_if_missing(ls: Lesson, w: dict) -> None:
-            nonlocal created_words
-            hanzi = str(w.get("hanzi") or "").strip()
-            pinyin = str(w.get("pinyin") or "").strip()
-            meaning = str(w.get("meaning_vi") or "").strip()
-            if not hanzi or not meaning:
-                return
-            if VocabWord.query.filter_by(lesson_id=ls.id, hanzi=hanzi).first():
-                return
-            db.session.add(
-                VocabWord(
-                    lesson_id=ls.id,
-                    hanzi=hanzi,
-                    pinyin=pinyin or hanzi,
-                    meaning_vi=meaning,
-                    pos=str(w.get("pos") or "Từ vựng").strip(),
-                    example_zh=str(w.get("example_zh") or "").strip(),
-                    example_pinyin=str(w.get("example_pinyin") or "").strip(),
-                    example_vi=str(w.get("example_vi") or "").strip(),
-                    writing_tip=str(w.get("writing_tip") or "").strip(),
-                    is_custom=False,
-                    owner_user_id=user.id,
-                )
-            )
-            created_words += 1
-
-        def _add_grammar(ls: Lesson, idx: int, g: dict) -> None:
-            nonlocal created_grammar
-            title = str(g.get("title") or "").strip()
-            if not title:
-                return
-            if GrammarPoint.query.filter_by(lesson_id=ls.id, title=title).first():
-                return
-            db.session.add(
-                GrammarPoint(
-                    lesson_id=ls.id,
-                    sort_order=int(g.get("sort_order") or idx),
-                    title=title,
-                    pattern=str(g.get("pattern") or "").strip(),
-                    explanation=str(g.get("explanation") or "").strip(),
-                    example_zh=str(g.get("example_zh") or "").strip(),
-                    example_pinyin=str(g.get("example_pinyin") or "").strip(),
-                    example_vi=str(g.get("example_vi") or "").strip(),
-                    note=str(g.get("note") or "").strip(),
-                )
-            )
-            created_grammar += 1
-
-        def _add_dialogue(ls: Lesson, idx: int, d: dict) -> None:
-            nonlocal created_dialogues
-            line_zh = str(d.get("line_zh") or "").strip()
-            if not line_zh:
-                return
-            db.session.add(
-                DialogueLine(
-                    lesson_id=ls.id,
-                    sort_order=int(d.get("sort_order") or idx),
-                    speaker=str(d.get("speaker") or "").strip(),
-                    line_zh=line_zh,
-                    line_pinyin=str(d.get("line_pinyin") or "").strip(),
-                    line_vi=str(d.get("line_vi") or "").strip(),
-                )
-            )
-            created_dialogues += 1
-
         try:
-            if fmt == "json":
-                payload = json.loads(text_data)
-                if isinstance(payload, dict) and "lessons" in payload:
-                    payload = payload["lessons"]
-                if not isinstance(payload, list):
-                    return False, "JSON phải là danh sách bài học hoặc từ vựng."
-                for entry in payload:
-                    if not isinstance(entry, dict):
-                        continue
-                    if any(k in entry for k in ("words", "grammar_points", "dialogues")):
-                        ls = _get_or_create_lesson(entry)
-                        for w in entry.get("words") or []:
-                            if isinstance(w, dict):
-                                _add_word_if_missing(ls, w)
-                        for idx, g in enumerate(entry.get("grammar_points") or [], start=1):
-                            if isinstance(g, dict):
-                                _add_grammar(ls, idx, g)
-                        for idx, d in enumerate(entry.get("dialogues") or [], start=1):
-                            if isinstance(d, dict):
-                                _add_dialogue(ls, idx, d)
-                    elif "hanzi" in entry:
-                        ls = _get_or_create_lesson(entry)
-                        _add_word_if_missing(ls, entry)
-            else:
-                for row in csv.DictReader(io.StringIO(text_data)):
-                    ls = _get_or_create_lesson(row)
-                    _add_word_if_missing(ls, row)
+            for entry in entries:
+                code = str(entry.get("course_code") or "").strip().upper()
+                cid = default_course_id
+                if code:
+                    course = Course.query.filter_by(code=code).first()
+                    if not course:
+                        course = Course(
+                            code=code,
+                            title=str(entry.get("course_title") or code).strip(),
+                            language=str(entry.get("language") or "Tiếng Trung").strip(),
+                            level_label=str(entry.get("level_label") or "Chuẩn").strip(),
+                            description=str(entry.get("course_description") or "").strip(),
+                            is_published=True,
+                        )
+                        db.session.add(course)
+                        db.session.flush()
+                        created_courses += 1
+                    cid = course.id
+
+                lnum = int(entry["lesson_number"])
+                ls = Lesson.query.filter_by(course_id=cid, lesson_number=lnum).first()
+                if not ls:
+                    ls = Lesson(
+                        course_id=cid,
+                        lesson_number=lnum,
+                        title_zh=str(entry.get("title_zh") or f"第{lnum}课").strip(),
+                        title_pinyin=str(entry.get("title_pinyin") or "").strip(),
+                        title_vi=str(entry.get("title_vi") or f"Bài {lnum}").strip(),
+                        grammar_focus=str(entry.get("grammar_focus") or "").strip(),
+                        category=str(entry.get("category") or "Lộ trình chính").strip(),
+                        difficulty=min(5, max(1, int(entry.get("difficulty") or 3))),
+                        description=str(entry.get("description") or "").strip(),
+                        objectives=_normalize_objectives(entry.get("objectives")),
+                        cultural_note=str(entry.get("cultural_note") or "").strip(),
+                        estimated_minutes=max(5, int(entry.get("estimated_minutes") or 25)),
+                        is_published=bool(entry.get("is_published", True)),
+                        owner_user_id=user.id,
+                    )
+                    db.session.add(ls)
+                    db.session.flush()
+                    created_lessons += 1
+                elif conflict_mode in ("update", "replace"):
+                    if entry.get("title_zh"):
+                        ls.title_zh = str(entry["title_zh"]).strip()
+                    if entry.get("title_pinyin") is not None:
+                        ls.title_pinyin = str(entry["title_pinyin"]).strip()
+                    if entry.get("title_vi"):
+                        ls.title_vi = str(entry["title_vi"]).strip()
+                    if entry.get("grammar_focus") is not None:
+                        ls.grammar_focus = str(entry["grammar_focus"]).strip()
+                    if entry.get("category"):
+                        ls.category = str(entry["category"]).strip()
+                    if entry.get("difficulty"):
+                        ls.difficulty = min(5, max(1, int(entry["difficulty"])))
+                    if entry.get("description") is not None:
+                        ls.description = str(entry["description"]).strip()
+                    if entry.get("objectives") is not None:
+                        ls.objectives = _normalize_objectives(entry["objectives"])
+                    if entry.get("cultural_note") is not None:
+                        ls.cultural_note = str(entry["cultural_note"]).strip()
+                    if entry.get("estimated_minutes"):
+                        ls.estimated_minutes = max(5, int(entry["estimated_minutes"]))
+                    updated_lessons += 1
+
+                words_in = entry.get("words")
+                if isinstance(words_in, list) and words_in:
+                    if conflict_mode == "replace":
+                        VocabWord.query.filter_by(lesson_id=ls.id, is_custom=False).delete(synchronize_session=False)
+                        db.session.flush()
+                    for w in words_in:
+                        if not isinstance(w, dict):
+                            continue
+                        hanzi = str(w.get("hanzi") or "").strip()
+                        meaning = str(w.get("meaning_vi") or "").strip()
+                        if not hanzi or not meaning:
+                            continue
+                        existing_w = VocabWord.query.filter_by(lesson_id=ls.id, hanzi=hanzi).first()
+                        if existing_w:
+                            if conflict_mode == "update":
+                                existing_w.pinyin = str(w.get("pinyin") or existing_w.pinyin).strip()
+                                existing_w.meaning_vi = meaning
+                                if w.get("pos"):
+                                    existing_w.pos = str(w["pos"]).strip()
+                                if w.get("example_zh") is not None:
+                                    existing_w.example_zh = str(w["example_zh"]).strip()
+                                if w.get("example_pinyin") is not None:
+                                    existing_w.example_pinyin = str(w["example_pinyin"]).strip()
+                                if w.get("example_vi") is not None:
+                                    existing_w.example_vi = str(w["example_vi"]).strip()
+                                if w.get("writing_tip") is not None:
+                                    existing_w.writing_tip = str(w["writing_tip"]).strip()
+                                if w.get("components") is not None:
+                                    existing_w.components = str(w["components"]).strip()
+                                if w.get("usage_note") is not None:
+                                    existing_w.usage_note = str(w["usage_note"]).strip()
+                                updated_words += 1
+                            continue
+                        db.session.add(
+                            VocabWord(
+                                lesson_id=ls.id,
+                                hanzi=hanzi,
+                                pinyin=str(w.get("pinyin") or hanzi).strip(),
+                                meaning_vi=meaning,
+                                pos=str(w.get("pos") or "Từ vựng").strip(),
+                                example_zh=str(w.get("example_zh") or "").strip(),
+                                example_pinyin=str(w.get("example_pinyin") or "").strip(),
+                                example_vi=str(w.get("example_vi") or "").strip(),
+                                writing_tip=str(w.get("writing_tip") or "").strip(),
+                                components=str(w.get("components") or "").strip(),
+                                usage_note=str(w.get("usage_note") or "").strip(),
+                                is_custom=False,
+                                owner_user_id=user.id,
+                            )
+                        )
+                        created_words += 1
+
+                grammars_in = entry.get("grammar_points")
+                if isinstance(grammars_in, list) and grammars_in:
+                    if conflict_mode == "replace":
+                        GrammarPoint.query.filter_by(lesson_id=ls.id).delete(synchronize_session=False)
+                        db.session.flush()
+                    for idx, g in enumerate(grammars_in, start=1):
+                        if not isinstance(g, dict):
+                            continue
+                        title = str(g.get("title") or "").strip()
+                        if not title:
+                            continue
+                        ex_zh, ex_py, ex_vi, ex_json = _normalize_grammar_examples(g)
+                        existing_g = GrammarPoint.query.filter_by(lesson_id=ls.id, title=title).first()
+                        if existing_g:
+                            if conflict_mode == "update":
+                                existing_g.sort_order = int(g.get("sort_order") or idx)
+                                existing_g.pattern = str(g.get("pattern") or existing_g.pattern).strip()
+                                existing_g.explanation = str(g.get("explanation") or existing_g.explanation).strip()
+                                existing_g.example_zh = ex_zh
+                                existing_g.example_pinyin = ex_py
+                                existing_g.example_vi = ex_vi
+                                existing_g.examples_json = ex_json
+                                existing_g.common_mistakes = str(g.get("common_mistakes") or existing_g.common_mistakes).strip()
+                                existing_g.note = str(g.get("note") or existing_g.note).strip()
+                            continue
+                        db.session.add(
+                            GrammarPoint(
+                                lesson_id=ls.id,
+                                sort_order=int(g.get("sort_order") or idx),
+                                title=title,
+                                pattern=str(g.get("pattern") or "").strip(),
+                                explanation=str(g.get("explanation") or "").strip(),
+                                example_zh=ex_zh,
+                                example_pinyin=ex_py,
+                                example_vi=ex_vi,
+                                examples_json=ex_json,
+                                common_mistakes=str(g.get("common_mistakes") or "").strip(),
+                                note=str(g.get("note") or "").strip(),
+                            )
+                        )
+                        created_grammar += 1
+
+                dialogues_in = entry.get("_flat_dialogues") or []
+                if dialogues_in:
+                    if conflict_mode == "replace":
+                        DialogueLine.query.filter_by(lesson_id=ls.id).delete(synchronize_session=False)
+                        db.session.flush()
+                    for d in dialogues_in:
+                        dup = DialogueLine.query.filter_by(
+                            lesson_id=ls.id,
+                            section_title=d["section_title"],
+                            line_zh=d["line_zh"],
+                        ).first()
+                        if dup:
+                            if conflict_mode == "update":
+                                dup.context_note = d["context_note"]
+                                dup.sort_order = d["sort_order"]
+                                dup.speaker = d["speaker"]
+                                dup.line_pinyin = d["line_pinyin"]
+                                dup.line_vi = d["line_vi"]
+                            continue
+                        db.session.add(
+                            DialogueLine(
+                                lesson_id=ls.id,
+                                section_title=d["section_title"],
+                                context_note=d["context_note"],
+                                sort_order=d["sort_order"],
+                                speaker=d["speaker"],
+                                line_zh=d["line_zh"],
+                                line_pinyin=d["line_pinyin"],
+                                line_vi=d["line_vi"],
+                            )
+                        )
+                        created_dialogues += 1
 
             db.session.commit()
             return (
                 True,
-                f"Nhập dữ liệu thành công: +{created_courses} khóa, +{created_lessons} bài, +{created_words} từ, +{created_grammar} ngữ pháp, +{created_dialogues} câu hội thoại.",
+                f"Nạp hoàn tất: +{created_courses} khóa, +{created_lessons} bài mới ({updated_lessons} bài cập nhật), +{created_words} từ mới ({updated_words} từ cập nhật), +{created_grammar} ngữ pháp, +{created_dialogues} câu bài khóa.",
             )
         except Exception as exc:
             db.session.rollback()
-            return False, f"Lỗi định dạng ({fmt.upper()}): {exc}"
+            return False, f"Lỗi khi ghi vào cơ sở dữ liệu: {exc}"
 
     @staticmethod
     def export_data(user: User) -> dict:
@@ -512,7 +859,23 @@ class StudyService:
         for ls in lessons:
             words = StudyService.get_visible_words(user.id, lesson_id=ls.id, include_hidden=True)
             grammars = ls.grammar_points.order_by(GrammarPoint.sort_order.asc(), GrammarPoint.id.asc()).all()
-            dialogues = ls.dialogue_lines.order_by(DialogueLine.sort_order.asc(), DialogueLine.id.asc()).all()
+            dialogues = ls.dialogue_lines.order_by(DialogueLine.section_title.asc(), DialogueLine.sort_order.asc(), DialogueLine.id.asc()).all()
+
+            sec_map: dict[str, dict] = {}
+            for d in dialogues:
+                st = d.section_title or "Bài khóa 1"
+                if st not in sec_map:
+                    sec_map[st] = {"title": st, "context": d.context_note or "", "lines": []}
+                sec_map[st]["lines"].append(
+                    {
+                        "sort_order": d.sort_order,
+                        "speaker": d.speaker,
+                        "line_zh": d.line_zh,
+                        "line_pinyin": d.line_pinyin,
+                        "line_vi": d.line_vi,
+                    }
+                )
+
             out.append(
                 {
                     "course_code": ls.course.code if ls.course else "",
@@ -524,14 +887,19 @@ class StudyService:
                     "grammar_focus": ls.grammar_focus,
                     "category": ls.category,
                     "difficulty": ls.difficulty,
+                    "estimated_minutes": ls.estimated_minutes,
                     "is_published": ls.is_published,
                     "description": ls.description or "",
+                    "objectives": ls.objectives_list,
+                    "cultural_note": ls.cultural_note or "",
                     "words": [
                         {
                             "hanzi": w.hanzi,
                             "pinyin": w.pinyin,
                             "meaning_vi": w.meaning_vi,
                             "pos": w.pos,
+                            "components": w.components or "",
+                            "usage_note": w.usage_note or "",
                             "example_zh": w.example_zh,
                             "example_pinyin": w.example_pinyin,
                             "example_vi": w.example_vi,
@@ -545,23 +913,13 @@ class StudyService:
                             "title": g.title,
                             "pattern": g.pattern,
                             "explanation": g.explanation,
-                            "example_zh": g.example_zh,
-                            "example_pinyin": g.example_pinyin,
-                            "example_vi": g.example_vi,
+                            "examples": g.examples_list,
+                            "common_mistakes": g.common_mistakes or "",
                             "note": g.note,
                         }
                         for g in grammars
                     ],
-                    "dialogues": [
-                        {
-                            "sort_order": d.sort_order,
-                            "speaker": d.speaker,
-                            "line_zh": d.line_zh,
-                            "line_pinyin": d.line_pinyin,
-                            "line_vi": d.line_vi,
-                        }
-                        for d in dialogues
-                    ],
+                    "dialogue_sections": list(sec_map.values()),
                 }
             )
         return {"exported_at": _utc_now_naive().isoformat(), "lessons": out}

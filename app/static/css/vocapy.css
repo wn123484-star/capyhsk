@@ -1128,3 +1128,98 @@ textarea { resize: vertical; }
 @media (max-width: 768px) {
     .reply-inline-form { grid-template-columns: 1fr; }
 }
+/* PATCH 6: RICH LESSON DETAIL & SMART JSON IMPORTER */
+body.hide-hanzi .hanzi-node { filter: blur(7px); opacity: 0.25; transition: 0.2s; }
+body.hide-hanzi .hanzi-node:hover { filter: none; opacity: 1; }
+
+.lesson-breadcrumb-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.breadcrumb-trail { display: flex; align-items: center; gap: 7px; font-size: 0.82rem; color: var(--text-muted); font-weight: 600; }
+.breadcrumb-trail a:hover { color: var(--green); }
+.lesson-step-nav { display: flex; gap: 8px; }
+
+.lesson-hero-rich {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 22px;
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    gap: 20px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow-sm);
+}
+.objectives-box { margin-top: 12px; background: var(--surface-soft); border-radius: 14px; padding: 12px 14px; font-size: 0.85rem; }
+.obj-title { font-weight: 800; margin-bottom: 6px; }
+.objectives-box ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--text-muted); }
+
+.lesson-hero-right { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+.lesson-mastery-box { background: var(--surface-soft); border-radius: 16px; padding: 14px 16px; }
+.mastery-head { display: flex; justify-content: space-between; font-size: 0.84rem; font-weight: 700; margin-bottom: 8px; }
+
+.sticky-study-bar {
+    position: sticky;
+    top: 66px;
+    z-index: 15;
+    background: var(--bg);
+    padding: 8px 0;
+}
+.vocab-toolbar-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.inline-search-box { position: relative; min-width: 240px; }
+.inline-search-box i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--text-muted); }
+.inline-search-box input { padding-left: 34px; margin-top: 0; }
+
+.vocab-body-col { flex: 1; min-width: 0; }
+.vocab-extra-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
+.comp-chip { background: var(--purple-soft); color: var(--purple); font-size: 0.75rem; font-weight: 700; padding: 3px 9px; border-radius: 8px; }
+.usage-chip { background: var(--blue-soft); color: var(--blue); font-size: 0.75rem; font-weight: 600; padding: 3px 9px; border-radius: 8px; }
+.vocab-ex-pill { margin-top: 7px; padding: 8px 11px; background: var(--surface-soft); border-radius: 10px; font-size: 0.84rem; }
+.vocab-ex-top { display: flex; align-items: center; gap: 8px; font-family: var(--font-zh); font-size: 1rem; font-weight: 700; }
+
+.grammar-examples-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.grammar-ex-row { display: flex; align-items: center; gap: 12px; background: var(--surface-soft); border-radius: 12px; padding: 10px 13px; }
+.ex-idx { width: 24px; height: 24px; border-radius: 50%; background: var(--green-soft); color: var(--green-dark); font-size: 0.75rem; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ex-body { flex: 1; }
+.mistake-callout { margin-top: 12px; padding: 11px 14px; border-radius: 12px; background: var(--coral-soft); color: #b91c1c; font-size: 0.86rem; display: flex; align-items: flex-start; gap: 9px; }
+[data-theme="dark"] .mistake-callout { color: #fca5a5; }
+
+.dialogue-sections-wrap { display: flex; flex-direction: column; gap: 18px; }
+.dialogue-scene-card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 18px; box-shadow: var(--shadow-sm); }
+.scene-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.scene-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.roleplay-select { width: auto; margin-top: 0; padding: 6px 10px; font-size: 0.8rem; }
+.dialogue-row-card.roleplay-masked .dialogue-zh,
+.dialogue-row-card.roleplay-masked .dialogue-py { filter: blur(8px); opacity: 0.18; transition: 0.2s; }
+.dialogue-row-card.roleplay-masked:hover .dialogue-zh,
+.dialogue-row-card.roleplay-masked:hover .dialogue-py { filter: none; opacity: 1; }
+
+.material-stack { display: flex; flex-direction: column; gap: 8px; }
+
+.import-options-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.dropzone-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 22px 16px;
+    border: 2px dashed var(--border);
+    border-radius: 16px;
+    background: var(--surface-soft);
+    cursor: pointer;
+    text-align: center;
+    transition: 0.15s;
+}
+.dropzone-box:hover, .dropzone-box.drag-over { border-color: var(--green); background: var(--green-soft); }
+.dropzone-ic { font-size: 1.8rem; color: var(--green); }
+.code-textarea { font-family: Consolas, Monaco, monospace; font-size: 0.82rem; line-height: 1.45; }
+.import-action-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.preview-result-box { margin-top: 16px; padding: 16px; border-radius: 16px; background: var(--surface-soft); border: 1px solid var(--border); }
+.preview-ok-head { font-weight: 800; font-size: 0.94rem; margin-bottom: 10px; }
+.preview-stat-pills { display: flex; gap: 7px; flex-wrap: wrap; }
+.preview-error-card { background: var(--coral-soft); color: #dc2626; padding: 12px 14px; border-radius: 12px; font-size: 0.86rem; }
+.preview-warn-card { background: var(--amber-soft); color: #b45309; padding: 10px 14px; border-radius: 12px; font-size: 0.84rem; margin-top: 10px; }
+.preview-error-card ul, .preview-warn-card ul { margin: 6px 0 0; padding-left: 18px; }
+
+@media (max-width: 960px) {
+    .lesson-hero-rich, .import-options-grid { grid-template-columns: 1fr; }
+}

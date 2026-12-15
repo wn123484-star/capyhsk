@@ -31,21 +31,68 @@ def lesson_detail(lesson_id: int):
 
     scope = request.args.get("scope", "all")
     is_adm = StudyService.is_admin(user)
-    words = StudyService.get_visible_words(user.id if user else None, lesson_id=lesson.id, scope=scope, include_hidden=is_adm)
+    uid = user.id if user else None
+    all_lesson_words = StudyService.get_visible_words(uid, lesson_id=lesson.id, scope="all", include_hidden=is_adm)
+    words = StudyService.get_visible_words(uid, lesson_id=lesson.id, scope=scope, include_hidden=is_adm)
     grammars = lesson.grammar_points.order_by(GrammarPoint.sort_order.asc(), GrammarPoint.id.asc()).all()
-    dialogues = lesson.dialogue_lines.order_by(DialogueLine.sort_order.asc(), DialogueLine.id.asc()).all()
+    raw_dialogues = lesson.dialogue_lines.order_by(DialogueLine.id.asc()).all()
     materials = lesson.materials.order_by(LessonMaterial.created_at.desc(), LessonMaterial.id.desc()).all()
     stats = StudyService.get_dashboard_stats(user)
+
+    # Nhom bai khoa thanh tung doan (Bai khoa 1, Bai khoa 2...) giu dung thu tu xuat hien
+    dialogue_sections = []
+    sec_index: dict[str, int] = {}
+    for d in raw_dialogues:
+        key = (d.section_title or "Bài khóa 1").strip()
+        if key not in sec_index:
+            sec_index[key] = len(dialogue_sections)
+            dialogue_sections.append({"title": key, "context": d.context_note or "", "lines": [], "speakers": []})
+        bucket = dialogue_sections[sec_index[key]]
+        if d.context_note and not bucket["context"]:
+            bucket["context"] = d.context_note
+        bucket["lines"].append(d)
+        if d.speaker and d.speaker not in bucket["speakers"]:
+            bucket["speakers"].append(d.speaker)
+    for sec in dialogue_sections:
+        sec["lines"].sort(key=lambda x: (x.sort_order, x.id))
+
+    # Tim bai truoc & bai ke tiep trong cung lo trinh
+    sibling_lessons = StudyService.get_visible_lessons(user, course_id=lesson.course_id)
+    prev_lesson = None
+    next_lesson = None
+    for idx, sl in enumerate(sibling_lessons):
+        if sl.id == lesson.id:
+            if idx > 0:
+                prev_lesson = sibling_lessons[idx - 1]
+            if idx + 1 < len(sibling_lessons):
+                next_lesson = sibling_lessons[idx + 1]
+            break
+
+    pmap = stats["progress_map"]
+    mastered_in_lesson = sum(1 for w in all_lesson_words if pmap.get(w.id) and pmap[w.id].status == "mastered")
+    lesson_progress_pct = round((mastered_in_lesson / len(all_lesson_words)) * 100) if all_lesson_words else 0
+
+    quiz_words_json = [
+        {"id": w.id, "hanzi": w.hanzi, "pinyin": w.pinyin, "meaning_vi": w.meaning_vi}
+        for w in all_lesson_words
+    ]
 
     return render_template(
         "lesson_detail.html",
         lesson=lesson,
         words=words,
+        total_lesson_words=len(all_lesson_words),
+        mastered_in_lesson=mastered_in_lesson,
+        lesson_progress_pct=lesson_progress_pct,
         grammars=grammars,
-        dialogues=dialogues,
+        dialogue_sections=dialogue_sections,
+        total_dialogue_lines=len(raw_dialogues),
         materials=materials,
+        prev_lesson=prev_lesson,
+        next_lesson=next_lesson,
+        quiz_words_json=quiz_words_json,
         scope=scope,
-        progress_map=stats["progress_map"],
+        progress_map=pmap,
     )
 
 
@@ -95,6 +142,8 @@ def add_word():
         pinyin=pinyin,
         meaning_vi=meaning_vi,
         pos=(request.form.get("pos") or "Từ vựng").strip(),
+        components=(request.form.get("components") or "").strip(),
+        usage_note=(request.form.get("usage_note") or "").strip(),
         example_zh=(request.form.get("example_zh") or "").strip(),
         example_pinyin=(request.form.get("example_pinyin") or "").strip(),
         example_vi=(request.form.get("example_vi") or "").strip(),
@@ -118,6 +167,8 @@ def edit_word(word_id: int):
     word.pinyin = (request.form.get("pinyin") or word.pinyin).strip()
     word.meaning_vi = (request.form.get("meaning_vi") or word.meaning_vi).strip()
     word.pos = (request.form.get("pos") or word.pos).strip()
+    word.components = (request.form.get("components") or "").strip()
+    word.usage_note = (request.form.get("usage_note") or "").strip()
     word.example_zh = (request.form.get("example_zh") or "").strip()
     word.example_pinyin = (request.form.get("example_pinyin") or "").strip()
     word.example_vi = (request.form.get("example_vi") or "").strip()

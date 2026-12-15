@@ -1,5 +1,5 @@
 import json
-from flask import Blueprint, render_template, request, redirect, url_for, flash, Response
+from flask import Blueprint, render_template, request, redirect, url_for, flash, Response, jsonify
 from flask_login import login_required, current_user
 from app.extensions import db
 from app.models.curriculum import Course, Lesson, VocabWord, GrammarPoint, DialogueLine, LessonMaterial
@@ -61,7 +61,7 @@ def toggle_course_publish(course_id: int):
     course = db.get_or_404(Course, course_id)
     course.is_published = not bool(course.is_published)
     db.session.commit()
-    flash(f"Khóa học '{course.title}' đã chuyển sang trạng thái {'Công khai' if course.is_published else 'Đang ẩn (Nháp)'}.", "info")
+    flash(f"Khóa học '{course.title}' đã chuyển sang {'Công khai' if course.is_published else 'Đang ẩn'}.", "info")
     return redirect(url_for("manage.index"))
 
 
@@ -102,12 +102,15 @@ def create_lesson():
         category=(request.form.get("category") or "Lộ trình chính").strip(),
         difficulty=min(5, max(1, request.form.get("difficulty", type=int) or 3)),
         description=(request.form.get("description") or "").strip(),
+        objectives=(request.form.get("objectives") or "").strip(),
+        cultural_note=(request.form.get("cultural_note") or "").strip(),
+        estimated_minutes=max(5, request.form.get("estimated_minutes", type=int) or 25),
         is_published=request.form.get("is_published") == "on",
         owner_user_id=current_user.id,
     )
     db.session.add(ls)
     db.session.commit()
-    flash(f"Đã tạo Bài {lesson_number}: {title_vi}. Bạn có thể bấm 'Soạn nội dung' để thêm ngữ pháp, hội thoại và từ vựng.", "success")
+    flash(f"Đã tạo Bài {lesson_number}: {title_vi}.", "success")
     return redirect(url_for("manage.index"))
 
 
@@ -118,7 +121,7 @@ def toggle_lesson_publish(lesson_id: int):
     ls = db.get_or_404(Lesson, lesson_id)
     ls.is_published = not bool(ls.is_published)
     db.session.commit()
-    flash(f"Bài {ls.lesson_number} đã chuyển sang {'Công khai' if ls.is_published else 'Đang ẩn (Nháp)'}.", "info")
+    flash(f"Bài {ls.lesson_number} đã chuyển sang {'Công khai' if ls.is_published else 'Đang ẩn'}.", "info")
     return redirect(request.referrer or url_for("manage.index"))
 
 
@@ -140,6 +143,19 @@ def edit_lesson(lesson_id: int):
     return redirect(request.referrer or url_for("manage.index"))
 
 
+@manage_bp.route("/lessons/<int:lesson_id>/meta-rich", methods=["POST"])
+@login_required
+@admin_required
+def update_lesson_rich_meta(lesson_id: int):
+    ls = db.get_or_404(Lesson, lesson_id)
+    ls.objectives = (request.form.get("objectives") or "").strip()
+    ls.cultural_note = (request.form.get("cultural_note") or "").strip()
+    ls.estimated_minutes = max(5, request.form.get("estimated_minutes", type=int) or 25)
+    db.session.commit()
+    flash("Đã lưu Mục tiêu bài học & Ghi chú văn hóa.", "success")
+    return redirect(url_for("manage.lesson_builder", lesson_id=ls.id))
+
+
 @manage_bp.route("/lessons/<int:lesson_id>/content")
 @login_required
 @admin_required
@@ -147,7 +163,7 @@ def lesson_builder(lesson_id: int):
     lesson = db.get_or_404(Lesson, lesson_id)
     words = VocabWord.query.filter_by(lesson_id=lesson.id).order_by(VocabWord.id.asc()).all()
     grammars = lesson.grammar_points.order_by(GrammarPoint.sort_order.asc(), GrammarPoint.id.asc()).all()
-    dialogues = lesson.dialogue_lines.order_by(DialogueLine.sort_order.asc(), DialogueLine.id.asc()).all()
+    dialogues = lesson.dialogue_lines.order_by(DialogueLine.section_title.asc(), DialogueLine.sort_order.asc(), DialogueLine.id.asc()).all()
     materials = lesson.materials.order_by(LessonMaterial.created_at.desc()).all()
     return render_template(
         "manage_lesson_content.html",
@@ -168,6 +184,23 @@ def add_grammar(lesson_id: int):
     if not title:
         flash("Vui lòng nhập tên cấu trúc ngữ pháp.", "danger")
         return redirect(url_for("manage.lesson_builder", lesson_id=lesson.id))
+
+    ex_zh = (request.form.get("example_zh") or "").strip()
+    ex_py = (request.form.get("example_pinyin") or "").strip()
+    ex_vi = (request.form.get("example_vi") or "").strip()
+    examples_list = []
+    if ex_zh:
+        examples_list.append({"zh": ex_zh, "pinyin": ex_py, "vi": ex_vi})
+    ex2_zh = (request.form.get("example2_zh") or "").strip()
+    if ex2_zh:
+        examples_list.append(
+            {
+                "zh": ex2_zh,
+                "pinyin": (request.form.get("example2_pinyin") or "").strip(),
+                "vi": (request.form.get("example2_vi") or "").strip(),
+            }
+        )
+
     db.session.add(
         GrammarPoint(
             lesson_id=lesson.id,
@@ -175,9 +208,11 @@ def add_grammar(lesson_id: int):
             title=title,
             pattern=(request.form.get("pattern") or "").strip(),
             explanation=(request.form.get("explanation") or "").strip(),
-            example_zh=(request.form.get("example_zh") or "").strip(),
-            example_pinyin=(request.form.get("example_pinyin") or "").strip(),
-            example_vi=(request.form.get("example_vi") or "").strip(),
+            example_zh=ex_zh,
+            example_pinyin=ex_py,
+            example_vi=ex_vi,
+            examples_json=json.dumps(examples_list, ensure_ascii=False) if examples_list else "",
+            common_mistakes=(request.form.get("common_mistakes") or "").strip(),
             note=(request.form.get("note") or "").strip(),
         )
     )
@@ -210,6 +245,8 @@ def add_dialogue(lesson_id: int):
     db.session.add(
         DialogueLine(
             lesson_id=lesson.id,
+            section_title=(request.form.get("section_title") or "Bài khóa 1").strip(),
+            context_note=(request.form.get("context_note") or "").strip(),
             sort_order=request.form.get("sort_order", type=int) or (lesson.dialogue_lines.count() + 1),
             speaker=(request.form.get("speaker") or "").strip(),
             line_zh=line_zh,
@@ -289,11 +326,38 @@ def delete_lesson(lesson_id: int):
     return redirect(url_for("manage.index"))
 
 
+@manage_bp.route("/api/import-preview", methods=["POST"])
+@login_required
+@admin_required
+def api_import_preview():
+    fmt = request.form.get("format", "json")
+    conflict_mode = request.form.get("conflict_mode", "update")
+    default_course_id = request.form.get("course_id", type=int) or None
+    raw_text = request.form.get("raw_data", "")
+
+    uploaded = request.files.get("data_file")
+    if uploaded and uploaded.filename:
+        raw_text = uploaded.read().decode("utf-8-sig")
+        if uploaded.filename.lower().endswith(".csv"):
+            fmt = "csv"
+        elif uploaded.filename.lower().endswith(".json"):
+            fmt = "json"
+
+    result = StudyService.preview_import_data(
+        raw_text=raw_text,
+        fmt=fmt,
+        default_course_id=default_course_id,
+        conflict_mode=conflict_mode,
+    )
+    return jsonify(result)
+
+
 @manage_bp.route("/import", methods=["POST"])
 @login_required
 @admin_required
 def import_data():
     fmt = request.form.get("format", "json")
+    conflict_mode = request.form.get("conflict_mode", "update")
     raw_text = request.form.get("raw_data", "")
     uploaded = request.files.get("data_file")
     if uploaded and uploaded.filename:
@@ -302,11 +366,13 @@ def import_data():
             fmt = "csv"
         elif uploaded.filename.lower().endswith(".json"):
             fmt = "json"
+
     ok, msg = StudyService.bulk_import_data(
         current_user,
         raw_text,
         fmt=fmt,
         default_course_id=request.form.get("course_id", type=int) or None,
+        conflict_mode=conflict_mode,
     )
     flash(msg, "success" if ok else "danger")
     return redirect(url_for("manage.index"))
@@ -317,56 +383,91 @@ def import_data():
 @admin_required
 def download_sample_json():
     sample = {
+        "course": {
+            "code": "HSK3-P2",
+            "title": "Giáo trình chuẩn HSK 3 • Tập 2 (Bài 11–20)",
+            "language": "Tiếng Trung",
+            "level_label": "HSK 3",
+        },
         "lessons": [
             {
-                "course_code": "HSK3-P2",
-                "course_title": "Giáo trình chuẩn HSK 3 • Tập 2",
                 "lesson_number": 11,
                 "title_zh": "别忘了把空调关了",
                 "title_pinyin": "Bié wàng le bǎ kōngtiáo guān le",
                 "title_vi": "Đừng quên tắt điều hòa",
-                "grammar_focus": "Câu chữ 把 cơ bản",
+                "grammar_focus": "Câu chữ 把 cơ bản & Phó từ chỉ số lượng ước lượng 左右",
                 "category": "Câu chữ 把",
                 "difficulty": 3,
+                "estimated_minutes": 30,
                 "is_published": True,
+                "objectives": [
+                    "Nắm vững cấu trúc câu chữ 把 để diễn đạt hành động tác động lên sự vật.",
+                    "Phân biệt vị trí đặt 别 / 没 / 想 trước chữ 把.",
+                    "Viết và dùng thành thạo bộ từ vựng sinh hoạt hằng ngày.",
+                ],
+                "cultural_note": "Trong giao tiếp đời sống Trung Quốc, người bản xứ rất hay dùng câu chữ 把 khi nhờ vả hoặc nhắc nhở ngắn gọn (VD: 把门关上, 把灯打开) để câu nói tự nhiên và rõ trọng tâm.",
                 "words": [
                     {
                         "hanzi": "空调",
                         "pinyin": "kōngtiáo",
                         "meaning_vi": "máy điều hòa",
                         "pos": "Danh từ",
-                        "example_zh": "别忘了把空调关了。",
-                        "example_pinyin": "Bié wàng le bǎ kōngtiáo guān le.",
-                        "example_vi": "Đừng quên tắt điều hòa nhé.",
-                        "writing_tip": "Chữ 空 gồm bộ Huyệt (穴) và Công (工).",
+                        "components": "空 (穴 + 工) • 调 (讠 + 周)",
+                        "usage_note": "Thường đi cùng động từ 开 (bật) và 关 (tắt).",
+                        "example_zh": "出去前别忘了把空调关了。",
+                        "example_pinyin": "Chūqù qián bié wàng le bǎ kōngtiáo guān le.",
+                        "example_vi": "Trước khi ra ngoài đừng quên tắt điều hòa nhé.",
+                        "writing_tip": "Chữ 空 viết bộ Huyệt (穴) bên trên, bộ Công (工) bên dưới.",
                     }
                 ],
                 "grammar_points": [
                     {
                         "title": "Câu chữ 把 cơ bản",
-                        "pattern": "Chủ ngữ + 把 + Tân ngữ + Động từ + Thành phần khác",
-                        "explanation": "Dùng để nhấn mạnh sự tác động làm thay đổi vị trí hoặc trạng thái của sự vật.",
-                        "example_zh": "请把窗户关上。",
-                        "example_pinyin": "Qǐng bǎ chuānghu guānshang.",
-                        "example_vi": "Vui lòng đóng cửa sổ lại.",
-                        "note": "Phó từ phủ định 别 hoặc 没 đặt trước chữ 把.",
+                        "pattern": "Chủ ngữ + 把 + Tân ngữ xác định + Động từ + Thành phần khác (了 / 完 / 上 / 给...)",
+                        "explanation": "Nhấn mạnh việc chủ ngữ tác động khiến tân ngữ thay đổi vị trí, trạng thái hoặc kết quả.",
+                        "examples": [
+                            {
+                                "zh": "请把窗户关上。",
+                                "pinyin": "Qǐng bǎ chuānghu guānshang.",
+                                "vi": "Vui lòng đóng cửa sổ lại.",
+                            },
+                            {
+                                "zh": "我已经把作业写完了。",
+                                "pinyin": "Wǒ yǐjīng bǎ zuòyè xiě wán le.",
+                                "vi": "Tôi đã viết xong bài tập rồi.",
+                            },
+                        ],
+                        "common_mistakes": "Sai: 我把空调没关。 → Đúng: 我没把空调关了。(Phó từ phủ định luôn đứng TRƯỚC 把).",
+                        "note": "Động từ trong câu chữ 把 không được đứng trơ trọi một mình, cần kèm 了, bổ ngữ hoặc lặp lại.",
                     }
                 ],
-                "dialogues": [
+                "dialogue_sections": [
                     {
-                        "speaker": "小明",
-                        "line_zh": "我们走吧，别忘了把空调关了。",
-                        "line_pinyin": "Wǒmen zǒu ba, bié wàng le bǎ kōngtiáo guān le.",
-                        "line_vi": "Chúng ta đi thôi, đừng quên tắt điều hòa nhé.",
+                        "title": "Bài khóa 1",
+                        "context": "Trong phòng học chuẩn bị ra về",
+                        "lines": [
+                            {
+                                "speaker": "小明",
+                                "line_zh": "我先走了，你别忘了把空调关了。",
+                                "line_pinyin": "Wǒ xiān zǒu le, nǐ bié wàng le bǎ kōngtiáo guān le.",
+                                "line_vi": "Mình về trước nhé, cậu đừng quên tắt điều hòa đấy.",
+                            },
+                            {
+                                "speaker": "小丽",
+                                "line_zh": "好的，我知道了，一会儿我就把灯和空调都关了。",
+                                "line_pinyin": "Hǎo de, wǒ zhīdào le, yíhuìr wǒ jiù bǎ dēng hé kōngtiáo dōu guān le.",
+                                "line_vi": "Được rồi, mình biết rồi, lát nữa mình sẽ tắt cả đèn lẫn điều hòa.",
+                            },
+                        ],
                     }
                 ],
             }
-        ]
+        ],
     }
     return Response(
         json.dumps(sample, ensure_ascii=False, indent=2),
         mimetype="application/json; charset=utf-8",
-        headers={"Content-Disposition": "attachment; filename=mau_nhap_bai_hoc_capyhsk.json"},
+        headers={"Content-Disposition": "attachment; filename=mau_nhap_bai_hoc_capyhsk_v6.json"},
     )
 
 
