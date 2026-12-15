@@ -1,0 +1,25 @@
+<div class="modal-backdrop" id="editWordModal">
+    <div class="modal-box">
+        <div class="modal-head">
+            <h3><i class="bi bi-pencil-square text-blue"></i> Chỉnh sửa từ vựng</h3>
+            <button type="button" onclick="closeModal('editWordModal')"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <form method="POST" id="editWordForm" class="stack-form">
+            <div class="two-col">
+                <label>Chữ Hán *<input type="text" name="hanzi" id="ewHanzi" required></label>
+                <label>Pinyin *<input type="text" name="pinyin" id="ewPinyin" required></label>
+            </div>
+            <div class="two-col">
+                <label>Nghĩa tiếng Việt *<input type="text" name="meaning_vi" id="ewMeaning" required></label>
+                <label>Từ loại<input type="text" name="pos" id="ewPos"></label>
+            </div>
+            <label>Câu ví dụ ngôn ngữ đích<input type="text" name="example_zh" id="ewExZh"></label>
+            <div class="two-col">
+                <label>Phiên âm ví dụ<input type="text" name="example_pinyin" id="ewExPy"></label>
+                <label>Dịch ví dụ<input type="text" name="example_vi" id="ewExVi"></label>
+            </div>
+            <label>Mẹo nhớ nét / bộ thủ<input type="text" name="writing_tip" id="ewTip"></label>
+            <button type="submit" class="btn-primary full-width">Lưu thay đổi</button>
+        </form>
+    </div>
+</div>

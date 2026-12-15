@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}Trang chủ • {{ app_name }}{% endblock %}
+
+{% block content %}
+<section class="bento-hero-grid">
+    <div class="art-banner-card">
+        <div class="art-decor-glow"></div>
+        <div class="art-content">
+            <div class="art-pill"><i class="bi bi-stars"></i> KHÔNG GIAN LUYỆN VIẾT THÔNG MINH</div>
+            <h1>Luyện viết chuẩn nét &amp; ghi nhớ sâu mỗi ngày</h1>
+            <p>Kết hợp ô lưới Mễ tự cách, lịch ôn SRS SM-2 và bài tập phản xạ đồng bộ xuyên suốt tài khoản.</p>
+            <div class="art-goal-bar">
+                <div class="art-goal-head"><span>Mục tiêu hôm nay</span><strong id="dailyGoalText">{{ stats.today_practiced }} / {{ stats.daily_goal }} lượt</strong></div>
+                <div class="goal-track"><div class="goal-fill" id="dailyGoalFill" style="width: {{ stats.goal_pct }}%"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="stats-quad-card">
+        <div class="stat-box"><div class="stat-num text-green">{{ stats.total_words }}</div><div class="stat-lbl">Tổng từ</div></div>
+        <div class="stat-box"><div class="stat-num text-orange">{{ stats.mastered_count }}</div><div class="stat-lbl">Đã thuộc</div></div>
+        <div class="stat-box"><div class="stat-num text-blue">{{ stats.percent }}%</div><div class="stat-lbl">Tiến độ</div></div>
+        <div class="stat-box"><div class="stat-num text-purple">{{ stats.due_count }}</div><div class="stat-lbl">Cần ôn</div></div>
+    </div>
+
+    <div class="streak-orange-card">
+        <div class="streak-header"><i class="bi bi-fire"></i> CHUỖI NGÀY HỌC</div>
+        <div class="streak-big"><span>{{ current_user.streak_days if current_user.is_authenticated else 0 }}</span><small>ngày</small></div>
+        <div class="week-dots">
+            {% for d in stats.week_days %}
+            <div class="day-col"><div class="day-circle {% if d.done %}done{% endif %} {% if d.is_today %}today{% endif %}">{% if d.done %}<i class="bi bi-fire"></i>{% endif %}</div><span>{{ d.label }}</span></div>
+            {% endfor %}
+        </div>
+    </div>
+</section>
+
+<section class="section-block">
+    <h2 class="section-title-center">Truy cập nhanh</h2>
+    <div class="quick-grid">
+        <button type="button" class="quick-card" onclick="openModal('addWordModal')">
+            <div class="quick-icon bg-blue-soft"><i class="bi bi-plus-lg"></i></div>
+            <div class="quick-info"><strong>Thêm từ</strong><span>Tạo từ vựng cá nhân</span></div>
+            <i class="bi bi-arrow-right quick-arrow"></i>
+        </button>
+        <a href="{{ url_for('practice.write_studio', scope='due') }}" class="quick-card">
+            <div class="quick-icon bg-purple-soft"><i class="bi bi-vector-pen"></i></div>
+            <div class="quick-info"><strong>Luyện tập</strong><span>Viết nét &amp; Flashcard SRS</span></div>
+            <i class="bi bi-arrow-right quick-arrow"></i>
+        </a>
+        <a href="{{ url_for('main.leaderboard') }}" class="quick-card">
+            <div class="quick-icon bg-orange-soft"><i class="bi bi-trophy-fill"></i></div>
+            <div class="quick-info"><strong>Xếp hạng</strong><span>Xem thành tích</span></div>
+            <i class="bi bi-arrow-right quick-arrow"></i>
+        </a>
+        {% if current_user.is_authenticated and current_user.is_admin %}
+        <a href="{{ url_for('manage.index') }}" class="quick-card">
+            <div class="quick-icon bg-green-soft"><i class="bi bi-database-fill-gear"></i></div>
+            <div class="quick-info"><strong>Quản lý học liệu</strong><span>Khóa học &amp; JSON/CSV</span></div>
+            <i class="bi bi-arrow-right quick-arrow"></i>
+        </a>
+        {% else %}
+        <a href="{{ url_for('main.analytics') }}" class="quick-card">
+            <div class="quick-icon bg-green-soft"><i class="bi bi-bar-chart-line-fill"></i></div>
+            <div class="quick-info"><strong>Thống kê 7 ngày</strong><span>SRS &amp; từ khó</span></div>
+            <i class="bi bi-arrow-right quick-arrow"></i>
+        </a>
+        {% endif %}
+    </div>
+</section>
+
+<section class="section-block">
+    <div class="roadmap-eyebrow">LỘ TRÌNH HỌC</div>
+    {% if stats.lesson_cards %}
+        <div class="filter-pills" id="categoryFilterBar">
+            {% for cat in stats.categories %}
+            <button type="button" class="pill-btn {% if loop.first %}active{% endif %}" data-category="{{ cat }}">{{ cat }}</button>
+            {% endfor %}
+        </div>
+
+        {% for cat_name, cards in stats.grouped_lessons.items() %}
+        <div class="roadmap-group" data-group-category="{{ cat_name }}">
+            <div class="roadmap-header">
+                <div class="roadmap-title-wrap"><h3>{{ cat_name }}</h3><span class="count-chip">{{ cards|length }} lộ trình</span></div>
+                <div class="carousel-arrows">
+                    <button type="button" class="scroll-arrow-btn" onclick="scrollCarousel('car-{{ loop.index }}', -320)"><i class="bi bi-chevron-left"></i></button>
+                    <button type="button" class="scroll-arrow-btn" onclick="scrollCarousel('car-{{ loop.index }}', 320)"><i class="bi bi-chevron-right"></i></button>
+                </div>
+            </div>
+            <div class="lesson-carousel" id="car-{{ loop.index }}">
+                {% for item in cards %}
+                {% set ls = item.lesson %}
+                <article class="vocapy-course-card">
+                    <a href="{{ url_for('main.lesson_detail', lesson_id=ls.id) }}" class="course-card-main">
+                        <div class="course-card-top">
+                            <span class="lesson-num-chip">Bài {{ ls.lesson_number }}</span>
+                            {% if item.progress_pct > 0 %}<span class="progress-mini-chip">{{ item.progress_pct }}%</span>{% endif %}
+                        </div>
+                        <h4 class="course-title">{{ ls.title_zh }}</h4>
+                        <div class="course-sub">{{ ls.title_vi }}</div>
+                        {% if ls.grammar_focus %}<div class="course-grammar">{{ ls.grammar_focus }}</div>{% endif %}
+                        <div class="course-set-chip"><i class="bi bi-card-list"></i> {{ item.word_count }} từ vựng</div>
+                        <div class="diff-row">
+                            <span>Độ khó</span>
+                            <div class="diff-bar"><div class="diff-fill diff-lv-{{ ls.difficulty }}" style="width: {{ ls.difficulty * 20 }}%"></div></div>
+                            <strong class="diff-num">{{ ls.difficulty }}/5</strong>
+                        </div>
+                    </a>
+                    <div class="course-card-footer">
+                        <a href="{{ url_for('practice.write_studio', lesson_id=ls.id) }}" class="btn-card-write"><i class="bi bi-vector-pen"></i> Viết nét</a>
+                        <a href="{{ url_for('practice.flashcards', lesson_id=ls.id) }}" class="btn-card-sub"><i class="bi bi-card-heading"></i> Thẻ</a>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+        </div>
+        {% endfor %}
+    {% else %}
+        <div class="empty-state-hero">
+            <div class="empty-visual"><i class="bi bi-journal-code"></i></div>
+            <h3>Chưa có lộ trình học nào trong cơ sở dữ liệu</h3>
+            <p>Hệ thống đã sẵn sàng cho Quản trị viên khởi tạo khóa học và bài học thực tế.</p>
+            <div class="empty-actions">
+                {% if current_user.is_authenticated and current_user.is_admin %}
+                <a href="{{ url_for('manage.index') }}" class="btn-primary"><i class="bi bi-database-fill-gear"></i> Mở Quản lý học liệu</a>
+                {% elif not current_user.is_authenticated %}
+                <a href="{{ url_for('auth.login') }}" class="btn-primary"><i class="bi bi-box-arrow-in-right"></i> Đăng nhập</a>
+                {% endif %}
+            </div>
+        </div>
+    {% endif %}
+</section>
+
+<div class="modal-backdrop" id="addWordModal">
+    <div class="modal-box">
+        <div class="modal-head"><h3><i class="bi bi-plus-circle-fill text-green"></i> Thêm từ vựng mới</h3><button type="button" onclick="closeModal('addWordModal')"><i class="bi bi-x-lg"></i></button></div>
+        {% if current_user.is_authenticated %}
+            {% if stats.lesson_cards %}
+            <form method="POST" action="{{ url_for('main.add_word') }}" class="stack-form">
+                <label>Thuộc bài học<select name="lesson_id" required>{% for item in stats.lesson_cards %}<option value="{{ item.lesson.id }}">Bài {{ item.lesson.lesson_number }}: {{ item.lesson.title_vi }}</option>{% endfor %}</select></label>
+                <div class="two-col"><label>Chữ Hán *<input type="text" name="hanzi" required></label><label>Pinyin *<input type="text" name="pinyin" required></label></div>
+                <div class="two-col"><label>Nghĩa tiếng Việt *<input type="text" name="meaning_vi" required></label><label>Từ loại<input type="text" name="pos" value="Từ vựng"></label></div>
+                <label>Câu ví dụ ngôn ngữ đích<input type="text" name="example_zh"></label>
+                <div class="two-col"><label>Phiên âm ví dụ<input type="text" name="example_pinyin"></label><label>Dịch ví dụ<input type="text" name="example_vi"></label></div>
+                <label>Mẹo nhớ nét<input type="text" name="writing_tip"></label>
+                {% if current_user.is_admin %}
+                <label class="checkbox-row"><input type="checkbox" name="is_public" checked><span>Xuất bản công khai cho mọi học viên (Admin)</span></label>
+                {% endif %}
+                <button type="submit" class="btn-primary full-width">Lưu từ vựng</button>
+            </form>
+            {% else %}
+            <p class="muted-text">Chưa có bài học nào. Quản trị viên cần tạo ít nhất 1 bài học trước.</p>
+            {% if current_user.is_admin %}<a href="{{ url_for('manage.index') }}" class="btn-primary full-width">Mở Quản lý học liệu</a>{% endif %}
+            {% endif %}
+        {% else %}
+        <p class="muted-text">Vui lòng đăng nhập để thêm từ vựng cá nhân.</p>
+        <a href="{{ url_for('auth.login') }}" class="btn-primary full-width">Đi tới Đăng nhập</a>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

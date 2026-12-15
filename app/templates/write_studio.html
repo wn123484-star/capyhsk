@@ -1,0 +1,227 @@
+{% extends "base.html" %}
+{% block title %}Phòng luyện viết • {{ app_name }}{% endblock %}
+
+{% block extra_head %}
+    {% if has_offline_hanzi %}
+        <script src="{{ url_for('static', filename='vendor/hanzi-writer/hanzi-writer.min.js') }}"></script>
+    {% else %}
+        <script src="https://cdn.jsdelivr.net/npm/hanzi-writer@3.5/dist/hanzi-writer.min.js"></script>
+    {% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="studio-topbar">
+    <div><h1><i class="bi bi-vector-pen text-green"></i> Phòng Luyện Viết &amp; Chép Câu</h1><p class="muted-text">Mễ tự cách chuẩn thứ tự nét, viết mù trí nhớ và chấm từng ký tự.</p></div>
+    <form method="GET" action="{{ url_for('practice.write_studio') }}" class="inline-select-form">
+        <select name="lesson_id" onchange="this.form.submit()">
+            <option value="">Tất cả bài học</option>
+            {% for ls in lessons_all %}<option value="{{ ls.id }}" {% if selected_lesson == ls.id %}selected{% endif %}>Bài {{ ls.lesson_number }}: {{ ls.title_vi }}</option>{% endfor %}
+        </select>
+        <select name="scope" onchange="this.form.submit()">
+            <option value="all" {% if scope == 'all' %}selected{% endif %}>Tất cả từ</option>
+            <option value="due" {% if scope == 'due' %}selected{% endif %}>Cần ôn SRS</option>
+            <option value="bookmarked" {% if scope == 'bookmarked' %}selected{% endif %}>Từ khó</option>
+        </select>
+    </form>
+</div>
+
+{% if words_json|length == 0 %}
+<div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-vector-pen"></i></div><h3>Chưa có từ vựng để luyện viết</h3><p>Hãy chọn bộ lọc khác hoặc bổ sung học liệu trong cơ sở dữ liệu.</p><a href="{{ url_for('main.index') }}" class="btn-outline"><i class="bi bi-arrow-left"></i> Về Trang chủ</a></div>
+{% else %}
+<div class="session-progress-track"><div class="session-progress-fill" id="sessionProgressFill" style="width: 0%"></div></div>
+<div class="studio-grid">
+    <div class="studio-card">
+        <div class="word-progress-head">
+            <div class="lesson-hero-tags"><span class="lesson-num-chip" id="wordLessonBadge"></span><span class="counter-pill" id="wordCounter"></span></div>
+            <button type="button" class="icon-circle-btn bookmark-btn" id="studioBookmarkBtn"><i class="bi bi-star"></i></button>
+        </div>
+        <div class="target-word-box">
+            <div class="target-hanzi" id="targetHanzi"></div>
+            <div class="target-pinyin" id="targetPinyin"></div>
+            <div class="target-meaning" id="targetMeaning"></div>
+            <div class="target-actions-row">
+                <button type="button" class="btn-light-sm" id="speakWordBtn"><i class="bi bi-volume-up-fill"></i> Nghe phát âm</button>
+                <span class="tip-inline" id="writingTipText"></span>
+            </div>
+        </div>
+        <div class="example-box" id="exampleBox">
+            <div class="ex-label"><i class="bi bi-book-half"></i> Câu ví dụ luyện chép:</div>
+            <div class="ex-zh" id="exampleZh"></div><div class="ex-py" id="examplePy"></div><div class="ex-vi" id="exampleVi"></div>
+        </div>
+        <div class="dictation-box">
+            <label for="dictationInput"><i class="bi bi-keyboard"></i> Gõ lại từ hoặc câu ví dụ (Enter để chấm):</label>
+            <div class="dictation-row"><input type="text" id="dictationInput" placeholder="Gõ chữ Hán..."><button type="button" class="btn-primary-sm" id="checkDictationBtn">Chấm</button></div>
+            <div class="dictation-feedback" id="dictationFeedback"></div>
+        </div>
+        <div class="studio-nav-row">
+            <button type="button" class="btn-outline" id="prevWordBtn"><i class="bi bi-arrow-left"></i> Từ trước</button>
+            <button type="button" class="btn-primary" id="nextWordBtn">Từ tiếp <i class="bi bi-arrow-right"></i></button>
+        </div>
+    </div>
+
+    <div class="studio-card studio-canvas-card">
+        <div class="writer-toolbar">
+            <div class="char-tabs" id="charTabs"></div>
+            <div class="grid-mode-switch">
+                <button type="button" class="mini-pill active" data-grid="mizige" onclick="setGridStyle('mizige', this)">米</button>
+                <button type="button" class="mini-pill" data-grid="tianzige" onclick="setGridStyle('tianzige', this)">田</button>
+                <button type="button" class="mini-pill" data-grid="blank" onclick="setGridStyle('blank', this)">□</button>
+                <button type="button" class="mini-pill" id="blindModeBtn" onclick="toggleBlindMode()"><i class="bi bi-eye-slash"></i> Mù</button>
+            </div>
+        </div>
+        <div class="mizige-stage grid-mizige" id="mizigeStage"><div id="hanziTarget" class="hanzi-target"></div></div>
+        <div class="writer-status" id="writerStatus">Vẽ nét đầu tiên trên khung ô vuông...</div>
+        <div class="writer-controls">
+            <button type="button" class="btn-light" id="animateBtn"><i class="bi bi-play-fill"></i> Mẫu nét</button>
+            <button type="button" class="btn-primary" id="quizBtn"><i class="bi bi-arrow-counterclockwise"></i> Viết lại</button>
+            <button type="button" class="btn-outline" id="hintBtn"><i class="bi bi-lightbulb"></i> Gợi ý</button>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% if words_json|length > 0 %}
+<script>
+const wordsList = {{ words_json | tojson }};
+const INITIAL_WORD_ID = {{ initial_word_id | tojson }};
+let currentIndex = Math.max(0, wordsList.findIndex(w => w.id === INITIAL_WORD_ID));
+let currentCharIndex = 0, writer = null, mistakesCount = 0, blindMode = false;
+
+function getChars(s) { return Array.from(s || "").filter(ch => /[\u4e00-\u9fff]/.test(ch)); }
+function getCanvasSize() { return Math.min(260, Math.max(200, Math.floor(window.innerWidth * 0.68))); }
+
+function setGridStyle(style, btn) {
+    const stage = document.getElementById("mizigeStage");
+    stage.classList.remove("grid-mizige", "grid-tianzige", "grid-blank");
+    stage.classList.add("grid-" + style);
+    document.querySelectorAll(".grid-mode-switch .mini-pill[data-grid]").forEach(b => b.classList.remove("active"));
+    if (btn) btn.classList.add("active");
+}
+
+function toggleBlindMode() {
+    blindMode = !blindMode;
+    document.getElementById("blindModeBtn").classList.toggle("active", blindMode);
+    const chars = getChars(wordsList[currentIndex].hanzi);
+    if (chars[currentCharIndex]) mountCharacter(chars[currentCharIndex]);
+}
+
+function renderWord() {
+    const w = wordsList[currentIndex];
+    document.getElementById("sessionProgressFill").style.width = Math.round(((currentIndex + 1) / wordsList.length) * 100) + "%";
+    document.getElementById("wordLessonBadge").textContent = `Bài ${w.lesson_number}`;
+    document.getElementById("wordCounter").textContent = `${currentIndex + 1} / ${wordsList.length}`;
+    document.getElementById("targetHanzi").textContent = w.hanzi;
+    document.getElementById("targetPinyin").textContent = w.pinyin;
+    document.getElementById("targetMeaning").textContent = w.meaning_vi;
+    document.getElementById("writingTipText").textContent = w.writing_tip ? `Mẹo nhớ: ${w.writing_tip}` : "";
+
+    const bmBtn = document.getElementById("studioBookmarkBtn");
+    bmBtn.innerHTML = `<i class="bi ${w.is_bookmarked ? 'bi-star-fill' : 'bi-star'}"></i>`;
+    bmBtn.classList.toggle("bookmarked", !!w.is_bookmarked);
+
+    const exBox = document.getElementById("exampleBox");
+    if (w.example_zh) {
+        exBox.style.display = "block";
+        document.getElementById("exampleZh").textContent = w.example_zh;
+        document.getElementById("examplePy").textContent = w.example_pinyin || "";
+        document.getElementById("exampleVi").textContent = w.example_vi || "";
+    } else { exBox.style.display = "none"; }
+
+    document.getElementById("dictationInput").value = "";
+    document.getElementById("dictationFeedback").innerHTML = "";
+
+    const chars = getChars(w.hanzi);
+    currentCharIndex = 0;
+    const tabsEl = document.getElementById("charTabs");
+    tabsEl.innerHTML = "";
+    chars.forEach((ch, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "char-tab" + (idx === 0 ? " active" : "");
+        btn.textContent = ch;
+        btn.onclick = () => {
+            currentCharIndex = idx;
+            document.querySelectorAll(".char-tab").forEach((b, i) => b.classList.toggle("active", i === idx));
+            mountCharacter(ch);
+        };
+        tabsEl.appendChild(btn);
+    });
+        if (chars.length > 0) mountCharacter(chars[0]);
+        if (isAutoSpeakEnabled()) speakChinese(w.hanzi);
+    }
+
+function mountCharacter(ch) {
+    document.getElementById("hanziTarget").innerHTML = "";
+    mistakesCount = 0;
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const size = getCanvasSize();
+    writer = HanziWriter.create("hanziTarget", ch, {
+        width: size, height: size, padding: 14, showOutline: !blindMode,
+        strokeAnimationSpeed: 1.15, delayBetweenStrokes: 200,
+        strokeColor: isDark ? "#34d399" : "#10b981",
+        radicalColor: "#f97316",
+        outlineColor: isDark ? "#475569" : "#cbd5e1",
+        drawingColor: isDark ? "#f8fafc" : "#0f172a",
+        drawingWidth: 16
+    });
+    startQuizMode();
+}
+
+function startQuizMode() {
+    if (!writer) return;
+    mistakesCount = 0;
+    document.getElementById("writerStatus").textContent = blindMode ? "Chế độ Viết mù: tự nhớ và vẽ nét đầu tiên!" : "Hãy vẽ nét đầu tiên trên khung ô vuông...";
+    writer.quiz({
+        onMistake: function () { mistakesCount += 1; playTone("wrong"); document.getElementById("writerStatus").textContent = `Lệch nét (${mistakesCount} lần) — Nhấn Gợi ý nếu cần.`; },
+        onCorrectStroke: function (d) { playTone("stroke"); document.getElementById("writerStatus").textContent = `Chuẩn nét! Còn ${d.strokesRemaining} nét.`; },
+        onComplete: function () {
+            playTone("complete");
+            const score = Math.max(55, 100 - mistakesCount * 8);
+            document.getElementById("writerStatus").innerHTML = `Hoàn thành chữ! Độ chính xác: <strong>${score}%</strong>`;
+            const w = wordsList[currentIndex], chars = getChars(w.hanzi);
+            if (currentCharIndex < chars.length - 1) {
+                setTimeout(() => {
+                    currentCharIndex += 1;
+                    document.querySelectorAll(".char-tab").forEach((b, i) => b.classList.toggle("active", i === currentCharIndex));
+                    mountCharacter(chars[currentCharIndex]);
+                }, 650);
+            } else {
+                if (isAutoSpeakEnabled()) speakChinese(w.hanzi);
+                recordPracticeProgress(w.id, "write", score);
+            }
+        }
+    });
+}
+
+function checkDictation() {
+    const val = document.getElementById("dictationInput").value.trim(), w = wordsList[currentIndex], fb = document.getElementById("dictationFeedback");
+    if (!val) { fb.textContent = "Hãy gõ chữ Hán trước khi chấm."; return; }
+    const cleanTarget = (w.example_zh && val.length > w.hanzi.length + 1) ? w.example_zh : w.hanzi;
+    const normVal = val.replace(/[。，！？、\s]/g, ""), normTarget = cleanTarget.replace(/[。，！？、\s]/g, "");
+    if (normVal === normTarget) {
+        playTone("complete"); fb.innerHTML = "<strong class='text-green'>Chính xác 100%!</strong>";
+        speakChinese(cleanTarget); recordPracticeProgress(w.id, "write", 100, 4); return;
+    }
+    playTone("wrong");
+    const inputChars = Array.from(normVal);
+    fb.innerHTML = "Đối chiếu: <span class='diff-zh'>" + Array.from(normTarget).map((c, i) => `<span class="${inputChars[i] === c ? 'char-ok' : 'char-miss'}">${c}</span>`).join("") + "</span>";
+}
+
+document.getElementById("animateBtn").onclick = () => writer && writer.animateCharacter();
+document.getElementById("quizBtn").onclick = () => startQuizMode();
+document.getElementById("hintBtn").onclick = () => writer && writer.showHint();
+document.getElementById("speakWordBtn").onclick = () => speakChinese(wordsList[currentIndex].hanzi);
+document.getElementById("prevWordBtn").onclick = () => { currentIndex = (currentIndex - 1 + wordsList.length) % wordsList.length; renderWord(); };
+document.getElementById("nextWordBtn").onclick = () => { currentIndex = (currentIndex + 1) % wordsList.length; renderWord(); };
+document.getElementById("checkDictationBtn").onclick = checkDictation;
+document.getElementById("dictationInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); checkDictation(); } });
+document.getElementById("studioBookmarkBtn").onclick = async function () {
+    const ok = await toggleWordBookmark(wordsList[currentIndex].id, this);
+    if (ok !== null) wordsList[currentIndex].is_bookmarked = ok;
+};
+renderWord();
+</script>
+{% endif %}
+{% endblock %}

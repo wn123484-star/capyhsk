@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Gửi phản hồi &amp; Báo lỗi • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+    <div>
+        <h1><i class="bi bi-chat-square-text-fill text-blue"></i> Hộp Thư Phản Hồi &amp; Hỗ Trợ</h1>
+        <p class="muted-text">Báo lỗi nội dung bài học, góp ý tính năng hoặc gửi ảnh chụp màn hình / tệp đính kèm cho Quản trị viên.</p>
+    </div>
+</div>
+
+<div class="manage-grid">
+    <div class="studio-card">
+        <h3><i class="bi bi-send-fill text-green"></i> Gửi phản hồi mới</h3>
+        <form method="POST" action="{{ url_for('community.submit_feedback') }}" enctype="multipart/form-data" class="stack-form" style="margin-top:12px;">
+            <div class="two-col">
+                <label>Nhóm vấn đề
+                    <select name="category">
+                        <option value="content_error">Báo sai nội dung bài học / từ vựng</option>
+                        <option value="feature_request">Góp ý &amp; Đề xuất tính năng</option>
+                        <option value="account_support">Hỗ trợ tài khoản / kỹ thuật</option>
+                    </select>
+                </label>
+                <label>Bài học liên quan (nếu có)
+                    <select name="lesson_id">
+                        <option value="">Không gắn bài học cụ thể</option>
+                        {% for ls in lessons %}
+                        <option value="{{ ls.id }}" {% if selected_lesson_id == ls.id %}selected{% endif %}>
+                            Bài {{ ls.lesson_number }}: {{ ls.title_vi }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </label>
+            </div>
+            <label>Tiêu đề ngắn gọn *
+                <input type="text" name="subject" placeholder="VD: Góp ý câu ví dụ Bài 12" required>
+            </label>
+            <label>Nội dung chi tiết *
+                <textarea name="message" rows="5" placeholder="Mô tả rõ nội dung cần hỗ trợ hoặc góp ý của bạn..." required></textarea>
+            </label>
+            <label>Đính kèm ảnh chụp màn hình hoặc tệp (PNG, JPG, PDF, Word, Excel — tối đa 10MB)
+                <input type="file" name="attachment" accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx,.txt">
+            </label>
+            <button type="submit" class="btn-primary full-width"><i class="bi bi-send"></i> Gửi tới Quản trị viên</button>
+        </form>
+    </div>
+
+    <div class="studio-card">
+        <h3><i class="bi bi-clock-history text-orange"></i> Lịch sử phản hồi của bạn ({{ my_feedbacks|length }})</h3>
+        {% if my_feedbacks %}
+        <div class="feedback-history-list" style="margin-top:12px;">
+            {% for fb in my_feedbacks %}
+            <div class="fb-ticket-card">
+                <div class="lesson-card-top">
+                    <strong>{{ fb.subject }}</strong>
+                    <span class="status-pill {{ 'status-active' if fb.status == 'resolved' else ('status-review' if fb.status == 'reviewing' else 'status-locked') }}">
+                        {{ 'Đã phản hồi' if fb.status == 'resolved' else ('Đang xem xét' if fb.status == 'reviewing' else 'Chờ xử lý') }}
+                    </span>
+                </div>
+                <div class="muted-small">{{ fb.created_at.strftime("%H:%M %d/%m/%Y") if fb.created_at else "" }}{% if fb.lesson %} • Bài {{ fb.lesson.lesson_number }}{% endif %}</div>
+                <p style="margin:6px 0; font-size:0.88rem;">{{ fb.message }}</p>
+                {% if fb.attachment_path %}
+                <a href="{{ url_for('static', filename=fb.attachment_path) }}" target="_blank" class="cat-mini-tag">
+                    <i class="bi bi-paperclip"></i> {{ fb.attachment_name }}
+                </a>
+                {% endif %}
+                {% if fb.admin_reply %}
+                <div class="admin-reply-box">
+                    <strong><i class="bi bi-shield-check"></i> Trả lời từ Quản trị viên:</strong>
+                    <div>{{ fb.admin_reply }}</div>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="muted-text" style="margin-top:12px;">Bạn chưa gửi phản hồi nào. Mọi góp ý đều giúp hệ thống hoàn thiện hơn!</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

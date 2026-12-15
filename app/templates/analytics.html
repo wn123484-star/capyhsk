@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Phân tích học tập • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+    <div><h1><i class="bi bi-bar-chart-line-fill text-blue"></i> Phân tích tiến độ &amp; Từ khó</h1><p class="muted-text">Nhịp học 7 ngày gần nhất và phân bố đầy đủ mức độ ghi nhớ SRS.</p></div>
+    <a href="{{ url_for('practice.write_studio', scope='bookmarked') }}" class="btn-primary"><i class="bi bi-star-fill"></i> Ôn lại từ khó</a>
+</div>
+
+<div class="analytics-grid">
+    <div class="studio-card">
+        <h3>Hoạt động 7 ngày gần nhất</h3>
+        <div class="bar-chart-wrap">
+            {% for row in report.chart_rows %}
+            <div class="bar-col">
+                <div class="bar-val">{{ row.words }}</div>
+                <div class="bar-track"><div class="bar-fill" style="height: {{ row.height_pct if row.words > 0 else 4 }}%"></div></div>
+                <div class="bar-lbl">{{ row.label }}</div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    <div class="studio-card">
+        <h3>Phân bố mức thành thạo SRS (Tổng {{ stats.total_words }} từ)</h3>
+        <div class="mastery-bars">
+            {% for count in report.mastery_dist %}
+            <div class="m-bar-row">
+                <span>{{ 'Chưa học' if loop.index0 == 0 else ('Cấp ' ~ loop.index0) }}</span>
+                <div class="diff-bar">{% set pct = (count * 100 // stats.total_words) if stats.total_words > 0 else 0 %}<div class="diff-fill diff-lv-{{ loop.index0 if loop.index0 > 0 else 1 }}" style="width: {{ pct }}%"></div></div>
+                <strong>{{ count }} từ</strong>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+
+<section class="section-block">
+    <h3><i class="bi bi-star-fill text-orange"></i> Danh sách từ đánh dấu khó / từng viết nhầm</h3>
+    {% if report.hard_words %}
+    <div class="word-list-grid" style="margin-top:12px;">
+        {% for item in report.hard_words %}
+        {% set w = item.word %}{% set p = item.progress %}
+        <div class="vocab-row-card">
+            <div class="vocab-main"><div class="vocab-hanzi">{{ w.hanzi }}</div><div><div class="vocab-py">{{ w.pinyin }} <span class="pos-tag">Sai {{ p.wrong_count }} lần</span></div><div class="vocab-vi">{{ w.meaning_vi }}</div></div></div>
+            <div class="vocab-actions"><a href="{{ url_for('practice.write_studio', word_id=w.id) }}" class="btn-primary-sm"><i class="bi bi-vector-pen"></i> Viết lại</a></div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-bullseye"></i></div><h3>Chưa có từ khó nào được ghi nhận</h3></div>
+    {% endif %}
+</section>
+{% endblock %}

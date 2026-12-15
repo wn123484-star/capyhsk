@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Hồ sơ &amp; Đồng bộ • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="profile-grid">
+    <div class="studio-card">
+        <div class="profile-header-box">
+            {% if current_user.avatar_url %}<img src="{{ current_user.avatar_url }}" alt="Avatar" class="avatar-lg-img">{% else %}<div class="avatar-lg">{{ current_user.initials }}</div>{% endif %}
+            <div>
+                <h2>{{ current_user.full_name }} {% if current_user.is_admin %}<span class="admin-mini-badge">ADMIN</span>{% endif %}</h2>
+                <p class="muted-text">{{ current_user.email }}</p>
+                <span class="lesson-num-chip">Cấp {{ current_user.level }} • {{ current_user.xp }} XP • {{ current_user.coins }} Xu</span>
+            </div>
+        </div>
+        <hr class="soft-hr">
+        <h3><i class="bi bi-sliders"></i> Cài đặt cá nhân</h3>
+        <form method="POST" action="{{ url_for('auth.profile') }}" class="stack-form" style="margin-top:12px;">
+            <input type="hidden" name="form_type" value="settings">
+            <label>Tên hiển thị<input type="text" name="full_name" value="{{ current_user.full_name }}" required></label>
+            <label>Mục tiêu số lượt luyện mỗi ngày<input type="number" name="daily_goal" min="5" max="200" value="{{ current_user.daily_goal or 15 }}"></label>
+            <label class="checkbox-row"><input type="checkbox" name="sound_enabled" {% if current_user.sound_enabled %}checked{% endif %}><span>Bật hiệu ứng âm thanh khi luyện tập</span></label>
+            <button type="submit" class="btn-primary">Lưu cài đặt</button>
+        </form>
+    </div>
+
+    <div class="studio-card">
+        <h3><i class="bi bi-link-45deg"></i> Đồng bộ 2 phương thức đăng nhập</h3>
+        <div class="sync-status-list">
+            <div class="sync-item">
+                <span><i class="bi bi-key-fill"></i> Email &amp; Mật khẩu:</span>
+                {% if current_user.has_password %}<strong class="text-green">Đã kích hoạt</strong>{% else %}<strong class="text-orange">Chưa đặt mật khẩu</strong>{% endif %}
+            </div>
+            <div class="sync-item">
+                <span><i class="bi bi-google"></i> Google OAuth 2.0:</span>
+                {% if current_user.has_google %}
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <strong class="text-green">Đã liên kết</strong>
+                        {% if current_user.has_password %}
+                        <form method="POST" action="{{ url_for('auth.unlink_google') }}" onsubmit="return confirm('Hủy liên kết Google khỏi tài khoản này?');"><button type="submit" class="btn-danger-outline-sm">Hủy</button></form>
+                        {% endif %}
+                    </div>
+                {% else %}
+                    <a href="{{ url_for('auth.google_login') }}" class="btn-outline-sm">Liên kết Google</a>
+                {% endif %}
+            </div>
+        </div>
+        <hr class="soft-hr">
+        <h3><i class="bi bi-shield-lock"></i> {{ 'Đổi mật khẩu' if current_user.has_password else 'Tạo mật khẩu đồng bộ' }}</h3>
+        <form method="POST" action="{{ url_for('auth.profile') }}" class="stack-form" style="margin-top:12px;">
+            <input type="hidden" name="form_type" value="password">
+            {% if current_user.has_password %}<label>Mật khẩu hiện tại<input type="password" name="current_password" required></label>{% endif %}
+            <label>Mật khẩu mới (tối thiểu 6 ký tự)<input type="password" name="new_password" minlength="6" required></label>
+            <label>Xác nhận mật khẩu mới<input type="password" name="confirm_password" minlength="6" required></label>
+            <button type="submit" class="btn-primary">Lưu mật khẩu</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

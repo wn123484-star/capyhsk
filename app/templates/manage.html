@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Quản lý học liệu • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+    <div>
+        <h1><i class="bi bi-database-fill-gear text-green"></i> Trung tâm Quản lý Học liệu (Admin)</h1>
+        <p class="muted-text">Bật/tắt hiển thị khóa học &amp; bài học, soạn nội dung chi tiết hoặc nhập hàng loạt JSON/CSV.</p>
+    </div>
+    <div class="header-action-group">
+        <a href="{{ url_for('manage.download_sample_json') }}" class="btn-outline"><i class="bi bi-filetype-json"></i> Tải JSON mẫu</a>
+        <a href="{{ url_for('manage.export_data') }}" class="btn-outline"><i class="bi bi-download"></i> Sao lưu JSON</a>
+        {% if empty_lessons_count > 0 %}
+        <form method="POST" action="{{ url_for('manage.purge_empty_lessons') }}" onsubmit="return confirm('Xóa toàn bộ {{ empty_lessons_count }} bài trống?');">
+            <button type="submit" class="btn-danger-outline"><i class="bi bi-trash3"></i> Dọn {{ empty_lessons_count }} bài trống</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<section class="studio-card" style="margin-bottom: 18px;">
+    <div class="roadmap-header">
+        <div class="roadmap-title-wrap"><h3><i class="bi bi-collection-fill text-purple"></i> Khóa học / Giáo trình</h3><span class="count-chip">{{ courses|length }} khóa</span></div>
+        <button type="button" class="btn-primary-sm" onclick="openModal('createCourseModal')"><i class="bi bi-plus-lg"></i> Tạo khóa học</button>
+    </div>
+    {% if courses %}
+    <div class="course-chip-grid">
+        {% for c in courses %}
+        <div class="course-manage-pill">
+            <div>
+                <strong>{{ c.title }}</strong>
+                <div class="muted-small">{{ c.code }} • {{ 'Đang bật' if c.is_published else 'Đang ẩn' }}</div>
+            </div>
+            <div style="display:flex; gap:5px;">
+                <form method="POST" action="{{ url_for('manage.toggle_course_publish', course_id=c.id) }}">
+                    <button type="submit" class="icon-circle-btn" title="{{ 'Ẩn khóa học' if c.is_published else 'Bật công khai' }}">
+                        <i class="bi {{ 'bi-eye-fill text-green' if c.is_published else 'bi-eye-slash' }}"></i>
+                    </button>
+                </form>
+                <form method="POST" action="{{ url_for('manage.delete_course', course_id=c.id) }}" onsubmit="return confirm('Xóa khóa học {{ c.title }}?');">
+                    <button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button>
+                </form>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}<p class="muted-text" style="margin:6px 0 0;">Chưa có khóa học cấp cha. Tạo khóa học để gom nhóm các bài học.</p>{% endif %}
+</section>
+
+<div class="manage-grid">
+    <div class="studio-card">
+        <h3><i class="bi bi-journal-plus text-blue"></i> Tạo Bài học mới</h3>
+        <form method="POST" action="{{ url_for('manage.create_lesson') }}" class="stack-form" style="margin-top:12px;">
+            <div class="two-col">
+                <label>Khóa học<select name="course_id"><option value="">Chưa gắn khóa</option>{% for c in courses %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}</select></label>
+                <label>Số bài *<input type="number" name="lesson_number" min="1" required></label>
+            </div>
+            <div class="two-col">
+                <label>Tiêu đề tiếng Trung *<input type="text" name="title_zh" required></label>
+                <label>Độ khó<select name="difficulty"><option value="1">1/5</option><option value="2">2/5</option><option value="3" selected>3/5</option><option value="4">4/5</option><option value="5">5/5</option></select></label>
+            </div>
+            <div class="two-col">
+                <label>Pinyin tiêu đề<input type="text" name="title_pinyin"></label>
+                <label>Nghĩa tiếng Việt *<input type="text" name="title_vi" required></label>
+            </div>
+            <div class="two-col">
+                <label>Nhóm hiển thị<input type="text" name="category" value="Lộ trình chính"></label>
+                <label>Trọng tâm ngữ pháp<input type="text" name="grammar_focus"></label>
+            </div>
+            <label class="checkbox-row"><input type="checkbox" name="is_published" checked><span>Bật công khai ngay cho học viên</span></label>
+            <button type="submit" class="btn-primary full-width">Tạo bài học</button>
+        </form>
+    </div>
+
+    <div class="studio-card">
+        <h3><i class="bi bi-cloud-upload-fill text-green"></i> Nhập hàng loạt (JSON / CSV)</h3>
+        <p class="muted-text">Hỗ trợ nhập đồng thời Từ vựng, Điểm ngữ pháp và Bài khóa hội thoại qua tệp JSON.</p>
+        <form method="POST" action="{{ url_for('manage.import_data') }}" enctype="multipart/form-data" class="stack-form">
+            <div class="two-col">
+                <label>Gắn vào khóa học<select name="course_id"><option value="">Tự nhận theo tệp</option>{% for c in courses %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}</select></label>
+                <label>Định dạng<select name="format"><option value="json">JSON (Đầy đủ)</option><option value="csv">CSV (Từ vựng)</option></select></label>
+            </div>
+            <label>Chọn tệp (.json / .csv)<input type="file" name="data_file" accept=".json,.csv"></label>
+            <label>Hoặc dán nội dung JSON / CSV<textarea name="raw_data" rows="4"></textarea></label>
+            <button type="submit" class="btn-primary full-width">Thực hiện nhập dữ liệu</button>
+        </form>
+    </div>
+</div>
+
+<section class="section-block">
+    <div class="roadmap-header"><div class="roadmap-title-wrap"><h3>Danh sách bài học</h3><span class="count-chip">{{ lessons|length }} bài • {{ words_count }} từ</span></div></div>
+    {% if lessons %}
+    <div class="manage-lesson-list">
+        {% for ls in lessons %}
+        <div class="manage-lesson-row">
+            <div>
+                <div class="lesson-hero-tags">
+                    <span class="lesson-num-chip">Bài {{ ls.lesson_number }}</span>
+                    {% if ls.course %}<span class="cat-mini-tag">{{ ls.course.title }}</span>{% endif %}
+                    <span class="cat-mini-tag">{{ word_counts.get(ls.id, 0) }} từ</span>
+                    <span class="status-pill {{ 'status-active' if ls.is_published else 'status-locked' }}">{{ 'Đang bật' if ls.is_published else 'Đang ẩn' }}</span>
+                </div>
+                <strong class="manage-zh">{{ ls.title_zh }}</strong> — <span>{{ ls.title_vi }}</span>
+            </div>
+            <div class="vocab-actions">
+                <a href="{{ url_for('manage.lesson_builder', lesson_id=ls.id) }}" class="btn-primary-sm"><i class="bi bi-layers"></i> Soạn nội dung</a>
+                <form method="POST" action="{{ url_for('manage.toggle_lesson_publish', lesson_id=ls.id) }}">
+                    <button type="submit" class="icon-circle-btn" title="{{ 'Ẩn bài học' if ls.is_published else 'Bật công khai bài học' }}">
+                        <i class="bi {{ 'bi-eye-fill text-green' if ls.is_published else 'bi-eye-slash' }}"></i>
+                    </button>
+                </form>
+                <button type="button" class="icon-circle-btn" onclick='openEditLessonModal({{ {"id": ls.id, "course_id": ls.course_id or "", "title_zh": ls.title_zh, "title_pinyin": ls.title_pinyin, "title_vi": ls.title_vi, "grammar_focus": ls.grammar_focus, "category": ls.category, "difficulty": ls.difficulty} | tojson }})' title="Sửa tiêu đề bài"><i class="bi bi-pencil-square"></i></button>
+                <form method="POST" action="{{ url_for('manage.delete_lesson', lesson_id=ls.id) }}" onsubmit="return confirm('Xóa Bài {{ ls.lesson_number }}?');"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa bài"><i class="bi bi-trash3"></i></button></form>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-inbox"></i></div><h3>Kho học liệu hiện đang trống</h3></div>
+    {% endif %}
+</section>
+
+<div class="modal-backdrop" id="createCourseModal">
+    <div class="modal-box">
+        <div class="modal-head"><h3><i class="bi bi-collection-fill"></i> Tạo Khóa học</h3><button type="button" onclick="closeModal('createCourseModal')"><i class="bi bi-x-lg"></i></button></div>
+        <form method="POST" action="{{ url_for('manage.create_course') }}" class="stack-form">
+            <div class="two-col"><label>Mã khóa *<input type="text" name="code" placeholder="VD: HSK3-P2" required></label><label>Ngôn ngữ<input type="text" name="language" value="Tiếng Trung"></label></div>
+            <label>Tên hiển thị *<input type="text" name="title" required></label>
+            <label>Cấp độ<input type="text" name="level_label" value="Trung cấp"></label>
+            <label class="checkbox-row"><input type="checkbox" name="is_published" checked><span>Bật công khai khóa học</span></label>
+            <button type="submit" class="btn-primary full-width">Lưu khóa học</button>
+        </form>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="editLessonModal">
+    <div class="modal-box">
+        <div class="modal-head"><h3><i class="bi bi-pencil-square"></i> Sửa thông tin Bài học</h3><button type="button" onclick="closeModal('editLessonModal')"><i class="bi bi-x-lg"></i></button></div>
+        <form method="POST" id="editLessonForm" class="stack-form">
+            <div class="two-col">
+                <label>Khóa học<select name="course_id" id="elCourseId"><option value="">Chưa gắn khóa</option>{% for c in courses %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}</select></label>
+                <label>Độ khó<select name="difficulty" id="elDifficulty"><option value="1">1/5</option><option value="2">2/5</option><option value="3">3/5</option><option value="4">4/5</option><option value="5">5/5</option></select></label>
+            </div>
+            <label>Tiêu đề tiếng Trung *<input type="text" name="title_zh" id="elTitleZh" required></label>
+            <label>Pinyin<input type="text" name="title_pinyin" id="elTitlePy"></label>
+            <label>Nghĩa tiếng Việt *<input type="text" name="title_vi" id="elTitleVi" required></label>
+            <div class="two-col"><label>Nhóm<input type="text" name="category" id="elCategory"></label><label>Ngữ pháp<input type="text" name="grammar_focus" id="elGrammar"></label></div>
+            <button type="submit" class="btn-primary full-width">Cập nhật</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Game Phản Xạ • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="studio-topbar">
+    <div><h1><i class="bi bi-lightning-charge-fill text-orange"></i> Game Phản Xạ Tốc Độ</h1><p class="muted-text">Giữ 3 trái tim và nhân điểm Combo trong 60 giây!</p></div>
+    <form method="GET" action="{{ url_for('practice.reflex_game') }}" class="inline-select-form">
+        <select name="lesson_id" onchange="this.form.submit()"><option value="">Tất cả bài học</option>{% for ls in lessons_all %}<option value="{{ ls.id }}" {% if selected_lesson == ls.id %}selected{% endif %}>Bài {{ ls.lesson_number }}: {{ ls.title_vi }}</option>{% endfor %}</select>
+    </form>
+</div>
+
+{% if words_json|length < 4 %}
+<div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-lightning-charge"></i></div><h3>Cần tối thiểu 4 từ vựng để mở Game Phản Xạ</h3><p>Hiện có <strong>{{ words_json|length }} / 4 từ</strong> trong bộ lọc.</p></div>
+{% else %}
+<div class="game-hud-bar">
+    <div class="game-mode-tabs">
+        <button type="button" class="mini-pill active" id="modeMeaningBtn" onclick="setGameMode('meaning')">Hán tự → Nghĩa</button>
+        <button type="button" class="mini-pill" id="modeHanziBtn" onclick="setGameMode('hanzi')">Nghĩa → Hán tự</button>
+    </div>
+    <div class="game-hud">
+        <span class="hud-chip" id="gameHearts"></span>
+        <span class="hud-chip"><i class="bi bi-stopwatch"></i> <strong id="gameTimer">60</strong>s</span>
+        <span class="hud-chip"><i class="bi bi-fire text-orange"></i> <strong id="gameCombo">0</strong>x</span>
+        <span class="hud-chip"><i class="bi bi-star-fill text-orange"></i> <strong id="gameScore">0</strong></span>
+    </div>
+</div>
+<div class="timer-bar-wrap"><div class="timer-bar-fill" id="timerBarFill" style="width: 100%"></div></div>
+<div class="game-arena">
+    <div class="game-prompt-box"><div class="game-hanzi" id="gamePromptMain"></div><div class="game-pinyin" id="gamePromptSub"></div></div>
+    <div class="game-options" id="gameOptions"></div>
+    <div class="game-footer"><button type="button" class="btn-primary" id="restartGameBtn"><i class="bi bi-arrow-repeat"></i> Chơi ván mới</button></div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% if words_json|length >= 4 %}
+<script>
+const pool = {{ words_json | tojson }};
+let gameMode = "meaning", score = 0, combo = 0, hearts = 3, timeLeft = 60, timerId = null, currentAnswer = null;
+function setGameMode(m) { gameMode = m; document.getElementById("modeMeaningBtn").classList.toggle("active", m === "meaning"); document.getElementById("modeHanziBtn").classList.toggle("active", m === "hanzi"); startGame(); }
+function updateHud() {
+    let h = ""; for (let i = 0; i < 3; i++) h += i < hearts ? '<i class="bi bi-heart-fill text-coral"></i> ' : '<i class="bi bi-heart text-muted"></i> ';
+    document.getElementById("gameHearts").innerHTML = h;
+    document.getElementById("gameCombo").textContent = combo;
+    document.getElementById("gameScore").textContent = score;
+    document.getElementById("gameTimer").textContent = Math.max(0, timeLeft);
+    document.getElementById("timerBarFill").style.width = Math.max(0, (timeLeft / 60) * 100) + "%";
+}
+function finishGame(msg) { clearInterval(timerId); document.getElementById("gameOptions").innerHTML = `<div class="game-over-banner">${msg}<br>Tổng điểm: <strong>${score}</strong></div>`; }
+function nextQuestion() {
+    if (timeLeft <= 0 || hearts <= 0) return;
+    const shuffled = [...pool].sort(() => Math.random() - 0.5);
+    currentAnswer = shuffled[0];
+    const choices = shuffled.slice(0, 4).sort(() => Math.random() - 0.5);
+    document.getElementById("gamePromptMain").textContent = gameMode === "meaning" ? currentAnswer.hanzi : currentAnswer.meaning_vi;
+    document.getElementById("gamePromptSub").textContent = currentAnswer.pinyin;
+    const box = document.getElementById("gameOptions"); box.innerHTML = "";
+    choices.forEach(item => {
+        const btn = document.createElement("button"); btn.type = "button"; btn.className = "game-opt-btn";
+        btn.textContent = gameMode === "meaning" ? item.meaning_vi : item.hanzi;
+        btn.onclick = () => {
+            if (timeLeft <= 0 || hearts <= 0) return;
+            if (item.id === currentAnswer.id) {
+                btn.classList.add("correct"); playTone("complete"); combo += 1; score += 10 + combo * 2;
+                speakChinese(currentAnswer.hanzi); recordPracticeProgress(currentAnswer.id, "game", 95, 3);
+                updateHud(); setTimeout(nextQuestion, 260);
+            } else {
+                btn.classList.add("wrong"); playTone("wrong"); combo = 0; hearts -= 1;
+                recordPracticeProgress(currentAnswer.id, "game", 40, 1); updateHud();
+                if (hearts <= 0) finishGame("Hết tim rồi! Cố gắng hơn ở ván sau nhé.");
+            }
+        };
+        box.appendChild(btn);
+    });
+}
+function startGame() {
+    clearInterval(timerId); score = 0; combo = 0; hearts = 3; timeLeft = 60; updateHud(); nextQuestion();
+    timerId = setInterval(() => { timeLeft -= 1; updateHud(); if (timeLeft <= 0) finishGame("Hết giờ! Phản xạ rất tốt."); }, 1000);
+}
+document.getElementById("restartGameBtn").onclick = startGame;
+startGame();
+</script>
+{% endif %}
+{% endblock %}

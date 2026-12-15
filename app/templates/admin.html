@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block title %}Quản trị Admin • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+    <div>
+        <h1><i class="bi bi-shield-lock-fill text-orange"></i> Quản Trị Hệ Thống (Admin)</h1>
+        <p class="muted-text">Quản lý tài khoản, gửi thông báo Pop-up và xử lý phản hồi đính kèm của học viên.</p>
+    </div>
+    <div class="header-action-group">
+        <a href="{{ url_for('manage.index') }}" class="btn-outline"><i class="bi bi-database-fill-gear"></i> Quản lý học liệu</a>
+        <button type="button" class="btn-primary" onclick="openModal('sendNotifModal')"><i class="bi bi-megaphone-fill"></i> Gửi thông báo</button>
+        <button type="button" class="btn-primary" onclick="openModal('createUserModal')"><i class="bi bi-person-plus-fill"></i> Tạo tài khoản</button>
+    </div>
+</div>
+
+<section class="admin-kpi-grid">
+    <div class="kpi-card"><div class="kpi-icon bg-blue-soft"><i class="bi bi-people-fill"></i></div><div><div class="kpi-val">{{ kpis.total_users }}</div><div class="kpi-lbl">Tài khoản ({{ kpis.active_users }} mở)</div></div></div>
+    <div class="kpi-card"><div class="kpi-icon bg-purple-soft"><i class="bi bi-collection-fill"></i></div><div><div class="kpi-val">{{ kpis.courses }} / {{ kpis.lessons }}</div><div class="kpi-lbl">Khóa học / Bài học</div></div></div>
+    <div class="kpi-card"><div class="kpi-icon bg-green-soft"><i class="bi bi-activity"></i></div><div><div class="kpi-val">{{ kpis.words }} <small>({{ kpis.today_sessions }} lượt hôm nay)</small></div><div class="kpi-lbl">Tổng từ vựng</div></div></div>
+    <div class="kpi-card"><div class="kpi-icon bg-orange-soft"><i class="bi bi-chat-dots-fill"></i></div><div><div class="kpi-val">{{ kpis.pending_feedbacks }}</div><div class="kpi-lbl">Phản hồi chờ xử lý</div></div></div>
+</section>
+
+<!-- QUAN LY TAI KHOAN -->
+<section class="section-block">
+    <h3><i class="bi bi-people-fill text-blue"></i> Danh sách tài khoản</h3>
+    <form method="GET" action="{{ url_for('admin.dashboard') }}" class="filter-bar-card admin-filter-bar" style="margin-top:10px;">
+        <input type="text" name="q" value="{{ q }}" placeholder="Tìm theo email hoặc họ tên...">
+        <select name="role">
+            <option value="">Tất cả vai trò</option>
+            <option value="admin" {% if role_filter == 'admin' %}selected{% endif %}>Admin</option>
+            <option value="member" {% if role_filter == 'member' %}selected{% endif %}>Học viên</option>
+        </select>
+        <button type="submit" class="btn-primary"><i class="bi bi-search"></i> Lọc</button>
+    </form>
+
+    <div class="table-card">
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr><th>Người dùng</th><th>Vai trò</th><th>Xác thực</th><th>Tiến độ</th><th>Trạng thái</th><th>Thao tác</th></tr>
+                </thead>
+                <tbody>
+                    {% for u in users %}
+                    <tr>
+                        <td>
+                            <div class="table-user-cell">
+                                <div class="avatar-sm">{{ u.initials }}</div>
+                                <div><strong>{{ u.full_name }}</strong><div class="muted-small">{{ u.email }}</div></div>
+                            </div>
+                        </td>
+                        <td><span class="role-badge role-{{ u.role }}">{{ 'Admin' if u.is_admin else 'Học viên' }}</span></td>
+                        <td>
+                            <div class="auth-chips">
+                                {% if u.has_password %}<span class="cat-mini-tag">MK</span>{% endif %}
+                                {% if u.has_google %}<span class="cat-mini-tag">GG</span>{% endif %}
+                            </div>
+                        </td>
+                        <td><strong>Cấp {{ u.level }}</strong><div class="muted-small">{{ u.xp }} XP • {{ u.streak_days }} ngày</div></td>
+                        <td><span class="status-pill {{ 'status-active' if u.is_active else 'status-locked' }}">{{ 'Hoạt động' if u.is_active else 'Đang khóa' }}</span></td>
+                        <td>
+                            {% if u.id != current_user.id %}
+                            <div class="table-actions">
+                                <form method="POST" action="{{ url_for('admin.toggle_role', user_id=u.id) }}"><button type="submit" class="icon-circle-btn" title="Đổi quyền"><i class="bi bi-person-up"></i></button></form>
+                                <form method="POST" action="{{ url_for('admin.toggle_active', user_id=u.id) }}"><button type="submit" class="icon-circle-btn" title="{{ 'Khóa' if u.is_active else 'Mở khóa' }}"><i class="bi {{ 'bi-lock-fill' if u.is_active else 'bi-unlock-fill' }}"></i></button></form>
+                                <button type="button" class="icon-circle-btn" onclick="openResetPwModal({{ u.id }}, {{ u.email | tojson }})" title="Đổi mật khẩu"><i class="bi bi-key"></i></button>
+                                <form method="POST" action="{{ url_for('admin.delete_user', user_id=u.id) }}" onsubmit="return confirm('Xóa tài khoản {{ u.email }}?');"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa"><i class="bi bi-trash3"></i></button></form>
+                            </div>
+                            {% else %}<span class="muted-small">Đang đăng nhập</span>{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<!-- HOP THU PHAN HOI TU HOC VIEN -->
+<section class="section-block" id="feedbackSection">
+    <div class="roadmap-header">
+        <div class="roadmap-title-wrap">
+            <h3><i class="bi bi-chat-square-text-fill text-orange"></i> Hộp thư Phản hồi &amp; Báo lỗi từ Học viên</h3>
+            <span class="count-chip">{{ feedbacks|length }} mục</span>
+        </div>
+        <div class="scope-tabs" style="margin-bottom:0;">
+            <a href="{{ url_for('admin.dashboard') }}#feedbackSection" class="scope-tab {% if not fb_status %}active{% endif %}">Tất cả</a>
+            <a href="{{ url_for('admin.dashboard', fb_status='pending') }}#feedbackSection" class="scope-tab {% if fb_status == 'pending' %}active{% endif %}">Chờ xử lý</a>
+            <a href="{{ url_for('admin.dashboard', fb_status='resolved') }}#feedbackSection" class="scope-tab {% if fb_status == 'resolved' %}active{% endif %}">Đã trả lời</a>
+        </div>
+    </div>
+
+    {% if feedbacks %}
+    <div class="word-list-grid">
+        {% for fb in feedbacks %}
+        <div class="studio-card">
+            <div class="lesson-card-top">
+                <div>
+                    <strong>{{ fb.subject }}</strong>
+                    <span class="cat-mini-tag">{{ fb.user.full_name }} ({{ fb.user.email }})</span>
+                    {% if fb.lesson %}<span class="lesson-num-chip">Bài {{ fb.lesson.lesson_number }}</span>{% endif %}
+                </div>
+                <span class="status-pill {{ 'status-active' if fb.status == 'resolved' else 'status-locked' }}">
+                    {{ 'Đã phản hồi' if fb.status == 'resolved' else ('Đang xem xét' if fb.status == 'reviewing' else 'Chờ xử lý') }}
+                </span>
+            </div>
+            <p style="margin:8px 0; font-size:0.9rem;">{{ fb.message }}</p>
+            {% if fb.attachment_path %}
+                {% if fb.attachment_type == 'image' %}
+                <div style="margin:8px 0;">
+                    <a href="{{ url_for('static', filename=fb.attachment_path) }}" target="_blank">
+                        <img src="{{ url_for('static', filename=fb.attachment_path) }}" alt="Ảnh đính kèm" style="max-height:160px; border-radius:10px; border:1px solid var(--border);">
+                    </a>
+                </div>
+                {% else %}
+                <a href="{{ url_for('static', filename=fb.attachment_path) }}" target="_blank" class="btn-outline-sm" style="margin-bottom:8px;">
+                    <i class="bi bi-paperclip"></i> Tải tệp: {{ fb.attachment_name }}
+                </a>
+                {% endif %}
+            {% endif %}
+
+            <form method="POST" action="{{ url_for('admin.reply_feedback', fb_id=fb.id) }}" class="reply-inline-form">
+                <select name="status" style="width:auto; margin-top:0;">
+                    <option value="reviewing" {% if fb.status == 'reviewing' %}selected{% endif %}>Đang xem xét</option>
+                    <option value="resolved" {% if fb.status == 'resolved' %}selected{% endif %}>Đã hoàn thành</option>
+                </select>
+                <input type="text" name="admin_reply" value="{{ fb.admin_reply or '' }}" placeholder="Nhập câu trả lời gửi thông báo cho học viên..." style="margin-top:0;">
+                <button type="submit" class="btn-primary-sm">Gửi trả lời</button>
+            </form>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-inbox"></i></div><h3>Chưa có phản hồi nào</h3></div>
+    {% endif %}
+</section>
+
+<!-- MODAL GUI THONG BAO -->
+<div class="modal-backdrop" id="sendNotifModal">
+    <div class="modal-box">
+        <div class="modal-head"><h3><i class="bi bi-megaphone-fill text-orange"></i> Soạn Thông Báo Pop-up</h3><button type="button" onclick="closeModal('sendNotifModal')"><i class="bi bi-x-lg"></i></button></div>
+        <form method="POST" action="{{ url_for('admin.send_notification') }}" enctype="multipart/form-data" class="stack-form">
+            <label>Người nhận
+                <select name="target_user">
+                    <option value="all">Toàn bộ học viên đang hoạt động</option>
+                    {% for u in all_active_users %}
+                    <option value="{{ u.id }}">{{ u.full_name }} ({{ u.email }})</option>
+                    {% endfor %}
+                </select>
+            </label>
+            <label>Tiêu đề thông báo *<input type="text" name="title" required></label>
+            <label>Nội dung chi tiết *<textarea name="content" rows="4" required></textarea></label>
+            <label>Đường dẫn mở nhanh (tùy chọn)<input type="text" name="link_url" placeholder="VD: /lessons/1"></label>
+            <label>Ảnh minh họa thông báo (tùy chọn)<input type="file" name="notif_image" accept=".png,.jpg,.jpeg,.webp,.gif"></label>
+            <button type="submit" class="btn-primary full-width">Phát thông báo ngay</button>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL TAO TAI KHOAN & DOI MAT KHAU -->
+<div class="modal-backdrop" id="createUserModal">
+    <div class="modal-box">
+        <div class="modal-head"><h3><i class="bi bi-person-plus-fill"></i> Tạo tài khoản mới</h3><button type="button" onclick="closeModal('createUserModal')"><i class="bi bi-x-lg"></i></button></div>
+        <form method="POST" action="{{ url_for('admin.create_user') }}" class="stack-form">
+            <label>Họ và tên<input type="text" name="full_name" required></label>
+            <label>Email<input type="email" name="email" required></label>
+            <div class="two-col">
+                <label>Mật khẩu<input type="password" name="password" minlength="6" required></label>
+                <label>Vai trò<select name="role"><option value="member">Học viên</option><option value="admin">Admin</option></select></label>
+            </div>
+            <button type="submit" class="btn-primary full-width">Tạo tài khoản</button>
+        </form>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="resetPwModal">
+    <div class="modal-box">
+        <div class="modal-head"><h3><i class="bi bi-key-fill"></i> Đặt lại mật khẩu</h3><button type="button" onclick="closeModal('resetPwModal')"><i class="bi bi-x-lg"></i></button></div>
+        <p class="muted-text" id="resetPwTargetLabel"></p>
+        <form method="POST" id="resetPwForm" class="stack-form">
+            <label>Mật khẩu mới (tối thiểu 6 ký tự)<input type="password" name="new_password" minlength="6" required></label>
+            <button type="submit" class="btn-primary full-width">Xác nhận</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

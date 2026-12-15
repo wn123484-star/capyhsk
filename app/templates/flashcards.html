@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Flashcard 3D SRS • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="studio-topbar">
+    <div><h1><i class="bi bi-card-heading text-purple"></i> Flashcard 3D SRS</h1><p class="muted-text">Phím tắt: <code>Space</code> lật • <code>1–4</code> chấm nhớ • <code>S</code> phát âm • <code>←/→</code> chuyển.</p></div>
+    <form method="GET" action="{{ url_for('practice.flashcards') }}" class="inline-select-form">
+        <select name="lesson_id" onchange="this.form.submit()"><option value="">Tất cả bài học</option>{% for ls in lessons_all %}<option value="{{ ls.id }}" {% if selected_lesson == ls.id %}selected{% endif %}>Bài {{ ls.lesson_number }}: {{ ls.title_vi }}</option>{% endfor %}</select>
+        <select name="scope" onchange="this.form.submit()"><option value="all" {% if scope == 'all' %}selected{% endif %}>Tất cả</option><option value="due" {% if scope == 'due' %}selected{% endif %}>Cần ôn SRS</option><option value="bookmarked" {% if scope == 'bookmarked' %}selected{% endif %}>Từ khó</option></select>
+    </form>
+</div>
+
+{% if words_json|length == 0 %}
+<div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-card-heading"></i></div><h3>Chưa có thẻ từ vựng nào</h3><p>Hãy chọn bộ lọc khác hoặc bổ sung học liệu để ôn tập SRS.</p></div>
+{% else %}
+<div class="flashcard-stage">
+    <div class="fc-top-bar">
+        <span class="fc-counter" id="fcCounter"></span>
+        <div class="fc-tools">
+            <button type="button" class="btn-light-sm" id="fcFlipModeBtn"><i class="bi bi-arrow-left-right"></i> Đảo mặt</button>
+            <button type="button" class="icon-circle-btn bookmark-btn" id="fcBookmarkBtn"><i class="bi bi-star"></i></button>
+        </div>
+    </div>
+    <div class="fc-card" id="fcCard" onclick="this.classList.toggle('flipped'); if(isAutoSpeakEnabled()) speakCurrentFc();">
+        <div class="fc-inner">
+            <div class="fc-front">
+                <span class="lesson-num-chip" id="fcLesson"></span>
+                <div class="fc-hanzi" id="fcFrontMain"></div>
+                <button type="button" class="btn-light-sm" onclick="event.stopPropagation(); speakCurrentFc()"><i class="bi bi-volume-up-fill"></i> Nghe phát âm</button>
+                <small class="muted-text">Nhấn thẻ hoặc Space để lật</small>
+            </div>
+            <div class="fc-back"><div class="fc-py" id="fcBackTop"></div><div class="fc-vi" id="fcBackMain"></div><div class="fc-ex" id="fcExample"></div></div>
+        </div>
+    </div>
+    <div class="srs-rate-row">
+        <button type="button" class="srs-btn srs-1" onclick="rateFc(1)">1. Quên<span>15 phút</span></button>
+        <button type="button" class="srs-btn srs-2" onclick="rateFc(2)">2. Khó<span>1 ngày</span></button>
+        <button type="button" class="srs-btn srs-3" onclick="rateFc(3)">3. Tốt<span>3–6 ngày</span></button>
+        <button type="button" class="srs-btn srs-4" onclick="rateFc(4)">4. Rất dễ<span>Lâu hơn</span></button>
+    </div>
+    <div class="fc-controls">
+        <button type="button" class="btn-outline" id="fcPrevBtn"><i class="bi bi-arrow-left"></i> Thẻ trước</button>
+        <button type="button" class="btn-outline" id="fcNextBtn">Thẻ tiếp <i class="bi bi-arrow-right"></i></button>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% if words_json|length > 0 %}
+<script>
+const fcList = {{ words_json | tojson }};
+let fcIdx = 0, reverseMode = false;
+function renderFc() {
+    const w = fcList[fcIdx];
+    document.getElementById("fcCard").classList.remove("flipped");
+    document.getElementById("fcCounter").textContent = `Thẻ ${fcIdx + 1} / ${fcList.length}`;
+    document.getElementById("fcLesson").textContent = `Bài ${w.lesson_number}`;
+    document.getElementById("fcFrontMain").textContent = reverseMode ? w.meaning_vi : w.hanzi;
+    document.getElementById("fcBackTop").textContent = w.pinyin;
+    document.getElementById("fcBackMain").textContent = reverseMode ? w.hanzi : w.meaning_vi;
+    document.getElementById("fcExample").textContent = w.example_zh || "";
+        const bm = document.getElementById("fcBookmarkBtn");
+        bm.innerHTML = `<i class="bi ${w.is_bookmarked ? 'bi-star-fill' : 'bi-star'}"></i>`;
+        bm.classList.toggle("bookmarked", !!w.is_bookmarked);
+        if (isAutoSpeakEnabled()) speakChinese(w.hanzi);
+    }
+function speakCurrentFc() { speakChinese(fcList[fcIdx].hanzi); }
+function rateFc(q) { playTone(q === 1 ? "wrong" : "complete"); recordPracticeProgress(fcList[fcIdx].id, "flashcard", q * 25, q); fcIdx = (fcIdx + 1) % fcList.length; renderFc(); }
+document.getElementById("fcPrevBtn").onclick = () => { fcIdx = (fcIdx - 1 + fcList.length) % fcList.length; renderFc(); };
+document.getElementById("fcNextBtn").onclick = () => { fcIdx = (fcIdx + 1) % fcList.length; renderFc(); };
+document.getElementById("fcFlipModeBtn").onclick = () => { reverseMode = !reverseMode; renderFc(); };
+document.getElementById("fcBookmarkBtn").onclick = async function () { const ok = await toggleWordBookmark(fcList[fcIdx].id, this); if (ok !== null) fcList[fcIdx].is_bookmarked = ok; };
+document.addEventListener("keydown", e => {
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+    if (e.code === "Space") { e.preventDefault(); document.getElementById("fcCard").classList.toggle("flipped"); }
+    else if (e.key === "ArrowRight") { fcIdx = (fcIdx + 1) % fcList.length; renderFc(); }
+    else if (e.key === "ArrowLeft") { fcIdx = (fcIdx - 1 + fcList.length) % fcList.length; renderFc(); }
+    else if (["1", "2", "3", "4"].includes(e.key)) rateFc(Number(e.key));
+    else if (e.key.toLowerCase() === "s") speakCurrentFc();
+});
+renderFc();
+</script>
+{% endif %}
+{% endblock %}

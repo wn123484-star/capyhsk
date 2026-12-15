@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+{% block title %}Bài {{ lesson.lesson_number }}: {{ lesson.title_vi }} • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="lesson-hero-panel">
+    <div>
+        <div class="lesson-hero-tags">
+            <span class="lesson-num-chip">Bài {{ lesson.lesson_number }}</span>
+            {% if lesson.course %}<span class="cat-mini-tag">{{ lesson.course.title }}</span>{% endif %}
+            <span class="cat-mini-tag">Độ khó {{ lesson.difficulty }}/5</span>
+            {% if not lesson.is_published %}<span class="status-pill status-locked">Đang ẩn (Nháp)</span>{% endif %}
+        </div>
+        <h1 class="zh-heading">{{ lesson.title_zh }}</h1>
+        <p class="py-sub"><span class="pinyin-node">{{ lesson.title_pinyin }}</span> {% if lesson.title_pinyin %}—{% endif %} <strong>{{ lesson.title_vi }}</strong></p>
+        {% if lesson.grammar_focus %}<p class="grammar-pill"><i class="bi bi-bullseye"></i> Trọng điểm: {{ lesson.grammar_focus }}</p>{% endif %}
+    </div>
+    <div class="lesson-hero-btns">
+        <a href="{{ url_for('practice.write_studio', lesson_id=lesson.id) }}" class="btn-primary"><i class="bi bi-vector-pen"></i> Luyện viết</a>
+        <a href="{{ url_for('practice.flashcards', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-card-heading"></i> Flashcard</a>
+        <a href="{{ url_for('practice.reflex_game', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-lightning-charge-fill"></i> Phản xạ</a>
+        <a href="{{ url_for('community.feedback_page', lesson_id=lesson.id) }}" class="btn-outline-sm" title="Báo lỗi hoặc góp ý cho bài học này"><i class="bi bi-flag"></i> Báo lỗi</a>
+        {% if current_user.is_authenticated and current_user.is_admin %}
+        <a href="{{ url_for('manage.lesson_builder', lesson_id=lesson.id) }}" class="btn-outline-sm"><i class="bi bi-pencil-square"></i> Soạn nội dung</a>
+        {% endif %}
+    </div>
+</div>
+
+<!-- THANH CONG CU HOC TAP: CHUYEN MUC + AN/HIEN PINYIN & NGHIA -->
+<div class="study-control-strip">
+    <div class="lesson-section-tabs" id="lessonTabs">
+        <button type="button" class="l-tab active" data-target="tabVocab"><i class="bi bi-journal-text"></i> Từ vựng ({{ words|length }})</button>
+        <button type="button" class="l-tab" data-target="tabGrammar"><i class="bi bi-diagram-3-fill"></i> Ngữ pháp ({{ grammars|length }})</button>
+        <button type="button" class="l-tab" data-target="tabDialogue"><i class="bi bi-chat-quote-fill"></i> Bài khóa ({{ dialogues|length }})</button>
+        <button type="button" class="l-tab" data-target="tabMaterials"><i class="bi bi-paperclip"></i> Tài liệu ({{ materials|length }})</button>
+    </div>
+
+    <div class="study-visibility-toggles">
+        <button type="button" class="mini-pill active" id="togglePinyinBtn" onclick="toggleStudyMask('hide-pinyin', this)">
+            <i class="bi bi-eye"></i> Pinyin
+        </button>
+        <button type="button" class="mini-pill active" id="toggleMeaningBtn" onclick="toggleStudyMask('hide-meaning', this)">
+            <i class="bi bi-eye"></i> Nghĩa Việt
+        </button>
+    </div>
+</div>
+
+<!-- TAB 1: TU VUNG -->
+<div class="lesson-tab-pane active" id="tabVocab">
+    <div class="scope-tabs">
+        <a href="{{ url_for('main.lesson_detail', lesson_id=lesson.id, scope='all') }}" class="scope-tab {% if scope == 'all' %}active{% endif %}">Tất cả</a>
+        <a href="{{ url_for('main.lesson_detail', lesson_id=lesson.id, scope='due') }}" class="scope-tab {% if scope == 'due' %}active{% endif %}">Cần ôn SRS</a>
+        <a href="{{ url_for('main.lesson_detail', lesson_id=lesson.id, scope='bookmarked') }}" class="scope-tab {% if scope == 'bookmarked' %}active{% endif %}"><i class="bi bi-star-fill"></i> Từ khó</a>
+        <a href="{{ url_for('main.lesson_detail', lesson_id=lesson.id, scope='mastered') }}" class="scope-tab {% if scope == 'mastered' %}active{% endif %}"><i class="bi bi-check-circle-fill"></i> Đã thuộc</a>
+    </div>
+
+    {% if words %}
+    <div class="word-list-grid">
+        {% for w in words %}
+        {% set prog = progress_map.get(w.id) %}
+        {% set can_edit = current_user.is_authenticated and (current_user.is_admin or w.owner_user_id == current_user.id) %}
+        <div class="vocab-row-card">
+            <div class="vocab-main">
+                <div class="vocab-hanzi">{{ w.hanzi }}</div>
+                <div>
+                    <div class="vocab-py">
+                        <span class="pinyin-node">{{ w.pinyin }}</span>
+                        <span class="pos-tag">{{ w.pos }}</span>
+                        {% if w.is_custom %}<span class="pos-tag">Cá nhân</span>{% endif %}
+                        {% if prog %}<span class="mastery-dots">{% for i in range(5) %}<i class="{% if i < (prog.mastery_level or 0) %}on{% endif %}"></i>{% endfor %}</span>{% endif %}
+                    </div>
+                    <div class="vocab-vi meaning-node">{{ w.meaning_vi }}</div>
+                    {% if w.example_zh %}
+                    <div class="vocab-ex">
+                        <span>{{ w.example_zh }}</span>
+                        <small><span class="pinyin-node">{{ w.example_pinyin }}</span> <span class="meaning-node">{% if w.example_vi %}— {{ w.example_vi }}{% endif %}</span></small>
+                    </div>
+                    {% endif %}
+                    {% if w.writing_tip %}<div class="vocab-tip"><i class="bi bi-lightbulb-fill"></i> {{ w.writing_tip }}</div>{% endif %}
+                </div>
+            </div>
+            <div class="vocab-actions">
+                <button type="button" class="icon-circle-btn bookmark-btn {% if prog and prog.is_bookmarked %}bookmarked{% endif %}" onclick="toggleWordBookmark({{ w.id }}, this)"><i class="bi {{ 'bi-star-fill' if (prog and prog.is_bookmarked) else 'bi-star' }}"></i></button>
+                <button type="button" class="icon-circle-btn" onclick="speakChinese({{ w.hanzi | tojson }})" title="Đọc từ"><i class="bi bi-volume-up-fill"></i></button>
+                <a href="{{ url_for('practice.write_studio', lesson_id=lesson.id, word_id=w.id) }}" class="btn-primary-sm"><i class="bi bi-vector-pen"></i> Viết</a>
+                {% if can_edit %}
+                <button type="button" class="icon-circle-btn" onclick='openEditWordModal({{ {"id": w.id, "hanzi": w.hanzi, "pinyin": w.pinyin, "meaning_vi": w.meaning_vi, "pos": w.pos, "example_zh": w.example_zh, "example_pinyin": w.example_pinyin, "example_vi": w.example_vi, "writing_tip": w.writing_tip or ""} | tojson }})'><i class="bi bi-pencil-square"></i></button>
+                <form method="POST" action="{{ url_for('main.delete_word', word_id=w.id) }}" onsubmit="return confirm('Xóa từ {{ w.hanzi }}?');" style="display:inline;"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-journal-x"></i></div><h3>Chưa có từ vựng trong mục này</h3></div>
+    {% endif %}
+</div>
+
+<!-- TAB 2: NGU PHAP CHUYEN SAU -->
+<div class="lesson-tab-pane" id="tabGrammar">
+    {% if grammars %}
+    <div class="grammar-stack">
+        {% for g in grammars %}
+        <article class="grammar-detail-card">
+            <div class="grammar-card-head">
+                <span class="lesson-num-chip">Điểm {{ loop.index }}</span>
+                <h3>{{ g.title }}</h3>
+            </div>
+            {% if g.pattern %}<div class="grammar-formula">{{ g.pattern }}</div>{% endif %}
+            {% if g.explanation %}<p class="grammar-explain">{{ g.explanation }}</p>{% endif %}
+            {% if g.example_zh %}
+            <div class="example-box" style="margin-bottom:0;">
+                <div class="ex-label">Ví dụ minh họa:</div>
+                <div class="ex-zh">{{ g.example_zh }} <button type="button" class="link-xs-btn" onclick="speakChinese({{ g.example_zh | tojson }})"><i class="bi bi-volume-up-fill"></i> Nghe</button></div>
+                <div class="ex-py pinyin-node">{{ g.example_pinyin }}</div>
+                <div class="ex-vi meaning-node">{{ g.example_vi }}</div>
+            </div>
+            {% endif %}
+            {% if g.note %}<div class="vocab-tip" style="margin-top:8px;"><i class="bi bi-exclamation-circle-fill"></i> Lưu ý: {{ g.note }}</div>{% endif %}
+        </article>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-diagram-3"></i></div><h3>Chưa có điểm ngữ pháp chi tiết cho bài này</h3></div>
+    {% endif %}
+</div>
+
+<!-- TAB 3: BAI KHOA / HOI THOAI -->
+<div class="lesson-tab-pane" id="tabDialogue">
+    {% if dialogues %}
+    <div class="dialogue-toolbar">
+        <button type="button" class="btn-primary-sm" id="playAllDialogueBtn" onclick="playAllDialogues()">
+            <i class="bi bi-play-circle-fill"></i> Đọc tự động toàn bộ bài khóa
+        </button>
+        <button type="button" class="btn-outline-sm" onclick="stopAllDialogues()">
+            <i class="bi bi-stop-circle"></i> Dừng đọc
+        </button>
+    </div>
+    <div class="dialogue-list" id="dialogueList">
+        {% for d in dialogues %}
+        <div class="dialogue-row-card" data-zh="{{ d.line_zh }}">
+            <div class="dialogue-speaker-badge">{{ d.speaker or ('Câu ' ~ loop.index) }}</div>
+            <div class="dialogue-body">
+                <div class="dialogue-zh">{{ d.line_zh }}</div>
+                {% if d.line_pinyin %}<div class="dialogue-py pinyin-node">{{ d.line_pinyin }}</div>{% endif %}
+                {% if d.line_vi %}<div class="dialogue-vi meaning-node">{{ d.line_vi }}</div>{% endif %}
+            </div>
+            <button type="button" class="icon-circle-btn" onclick="speakChinese({{ d.line_zh | tojson }})" title="Đọc câu này"><i class="bi bi-volume-up-fill"></i></button>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-chat-quote"></i></div><h3>Chưa có bài khóa / hội thoại cho bài này</h3></div>
+    {% endif %}
+</div>
+
+<!-- TAB 4: TAI LIEU & ANH DINH KEM -->
+<div class="lesson-tab-pane" id="tabMaterials">
+    {% if materials %}
+    <div class="material-grid">
+        {% for m in materials %}
+        <div class="studio-card">
+            <h4><i class="bi {{ 'bi-image-fill text-green' if m.file_type == 'image' else 'bi-file-earmark-text-fill text-blue' }}"></i> {{ m.title }}</h4>
+            {% if m.description %}<p class="muted-text">{{ m.description }}</p>{% endif %}
+            {% if m.file_type == 'image' %}
+                <img src="{{ url_for('static', filename=m.file_path) }}" alt="{{ m.title }}" style="max-width:100%; border-radius:12px; margin:10px 0;">
+            {% endif %}
+            <a href="{{ url_for('static', filename=m.file_path) }}" target="_blank" class="btn-outline-sm"><i class="bi bi-box-arrow-up-right"></i> Mở / Tải {{ m.file_name }}</a>
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-paperclip"></i></div><h3>Chưa có tài liệu đính kèm</h3></div>
+    {% endif %}
+</div>
+
+{% include "partials/edit_word_modal.html" %}
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+document.querySelectorAll("#lessonTabs .l-tab").forEach(btn => {
+    btn.addEventListener("click", () => {
+        document.querySelectorAll("#lessonTabs .l-tab").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".lesson-tab-pane").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        const target = document.getElementById(btn.getAttribute("data-target"));
+        if (target) target.classList.add("active");
+    });
+});
+
+function toggleStudyMask(clsName, btn) {
+    const active = document.body.classList.toggle(clsName);
+    btn.classList.toggle("active", !active);
+}
+
+let dialogueQueueCancelled = false;
+function stopAllDialogues() {
+    dialogueQueueCancelled = true;
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    document.querySelectorAll(".dialogue-row-card").forEach(el => el.classList.remove("speaking-now"));
+}
+
+async function playAllDialogues() {
+    const rows = Array.from(document.querySelectorAll("#dialogueList .dialogue-row-card"));
+    if (!rows.length || !("speechSynthesis" in window)) return;
+    stopAllDialogues();
+    dialogueQueueCancelled = false;
+    const rate = parseFloat(document.body.getAttribute("data-speech-rate") || "0.9");
+
+    for (const row of rows) {
+        if (dialogueQueueCancelled) break;
+        row.classList.add("speaking-now");
+        row.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        await new Promise(resolve => {
+            const utter = new SpeechSynthesisUtterance(row.getAttribute("data-zh") || "");
+            utter.lang = "zh-CN";
+            utter.rate = rate;
+            utter.onend = resolve;
+            utter.onerror = resolve;
+            window.speechSynthesis.speak(utter);
+        });
+        row.classList.remove("speaking-now");
+    }
+}
+</script>
+{% endblock %}

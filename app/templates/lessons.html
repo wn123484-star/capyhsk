@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Lộ trình &amp; Bài học • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+    <div><h1>Lộ trình &amp; Bộ từ vựng</h1><p class="muted-text">Chọn khóa học hoặc bài học cụ thể để luyện viết nét và ôn tập SRS.</p></div>
+    <div class="header-action-group">
+        {% if current_user.is_authenticated and current_user.is_admin %}<a href="{{ url_for('manage.index') }}" class="btn-outline"><i class="bi bi-database-fill-gear"></i> Quản lý học liệu</a>{% endif %}
+        <a href="{{ url_for('practice.write_studio') }}" class="btn-primary"><i class="bi bi-vector-pen"></i> Luyện viết</a>
+    </div>
+</div>
+
+{% if stats.courses %}
+<div class="scope-tabs">
+    <a href="{{ url_for('main.lessons') }}" class="scope-tab {% if not selected_course %}active{% endif %}">Tất cả khóa học</a>
+    {% for c in stats.courses %}<a href="{{ url_for('main.lessons', course_id=c.id) }}" class="scope-tab {% if selected_course == c.id %}active{% endif %}">{{ c.title }}</a>{% endfor %}
+</div>
+{% endif %}
+
+{% if stats.lesson_cards %}
+<div class="lesson-grid-view">
+    {% for item in stats.lesson_cards %}
+    {% set ls = item.lesson %}
+    <article class="vocapy-course-card">
+        <a href="{{ url_for('main.lesson_detail', lesson_id=ls.id) }}" class="course-card-main">
+            <div class="course-card-top"><span class="lesson-num-chip">Bài {{ ls.lesson_number }}</span><span class="cat-mini-tag">{{ ls.course.title if ls.course else ls.category }}</span></div>
+            <h4 class="course-title">{{ ls.title_zh }}</h4>
+            <div class="course-py">{{ ls.title_pinyin }}</div>
+            <div class="course-sub">{{ ls.title_vi }}</div>
+            {% if ls.grammar_focus %}<div class="course-grammar"><i class="bi bi-pin-angle-fill"></i> {{ ls.grammar_focus }}</div>{% endif %}
+            <div class="course-set-chip"><i class="bi bi-card-list"></i> {{ item.word_count }} từ • Thuộc {{ item.progress_pct }}%</div>
+            <div class="diff-row"><span>Độ khó</span><div class="diff-bar"><div class="diff-fill diff-lv-{{ ls.difficulty }}" style="width: {{ ls.difficulty * 20 }}%"></div></div><strong class="diff-num">{{ ls.difficulty }}/5</strong></div>
+        </a>
+        <div class="course-card-footer">
+            <a href="{{ url_for('main.lesson_detail', lesson_id=ls.id) }}" class="btn-card-sub">Chi tiết</a>
+            <a href="{{ url_for('practice.write_studio', lesson_id=ls.id) }}" class="btn-card-write"><i class="bi bi-vector-pen"></i> Viết nét</a>
+        </div>
+    </article>
+    {% endfor %}
+</div>
+{% else %}
+<div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-grid"></i></div><h3>Chưa có bài học nào</h3><p>Quản trị viên có thể khởi tạo khóa học và nạp bài học trong mục Quản lý học liệu.</p></div>
+{% endif %}
+{% endblock %}
