@@ -2,6 +2,7 @@ from datetime import date, datetime, timezone
 import math
 from pathlib import Path
 import sqlite3
+import time
 from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, send_file, jsonify
 from flask_login import login_required, current_user
 from sqlalchemy import func
@@ -62,7 +63,6 @@ def dashboard():
     if fb_status in ("pending", "reviewing", "resolved"):
         fb_query = fb_query.filter_by(status=fb_status)
     feedbacks = fb_query.order_by(Feedback.created_at.desc(), Feedback.id.desc()).limit(50).all()
-
     audit_logs = AdminAuditLog.query.order_by(AdminAuditLog.created_at.desc(), AdminAuditLog.id.desc()).limit(30).all()
 
     today_sessions = (
@@ -82,10 +82,26 @@ def dashboard():
         "pending_feedbacks": Feedback.query.filter(Feedback.status.in_(["pending", "reviewing"])).count(),
         "ai_cache_count": AiGradeCache.query.count(),
     }
-    raw_groq_key = SettingsService.get_groq_api_key()
+
+    now_ts = int(time.time())
+    raw_pool = SettingsService.get_groq_key_pool()
+    masked_pool = [
+        {
+            "id": item["id"],
+            "label": item["label"],
+            "masked": SettingsService.mask_secret(item["key"]),
+            "enabled": item["enabled"],
+            "uses": item["uses"],
+            "errors": item["errors"],
+            "cooling": int(item.get("cooldown_until") or 0) > now_ts,
+            "last_status": item.get("last_status", "ready"),
+        }
+        for item in raw_pool
+    ]
     groq_info = {
-        "has_key": bool(raw_groq_key),
-        "masked_key": SettingsService.mask_secret(raw_groq_key),
+        "active_count": sum(1 for x in masked_pool if x["enabled"]),
+        "total_count": len(masked_pool),
+        "pool": masked_pool,
         "model": SettingsService.get_groq_model(),
         "daily_limit": SettingsService.get_groq_daily_limit(),
         "cached_models": SettingsService.get_cached_groq_models(),
@@ -119,10 +135,7 @@ def save_feature_flags():
         key = item["key"]
         is_on = request.form.get(key) == "on"
         SettingsService.set(key, "1" if is_on else "0")
-        if is_on:
-            enabled_list.append(key)
-        else:
-            disabled_list.append(key)
+        (enabled_list if is_on else disabled_list).append(key)
 
     AuditService.log(
         current_user,
@@ -131,7 +144,7 @@ def save_feature_flags():
         detail="Tắt: " + (", ".join(disabled_list) if disabled_list else "Không có"),
     )
     db.session.commit()
-    flash("Đã lưu công tắc bật/tắt tính năng! Thay đổi có hiệu lực ngay lập tức.", "success")
+    flash("Đã lưu công tắc bật/tắt tính năng! Thay đổi có hiệu lực ngay.", "success")
     return redirect(url_for("admin.dashboard") + "#featureToggleSection")
 
 
@@ -139,28 +152,73 @@ def save_feature_flags():
 @login_required
 @admin_required
 def save_groq_settings():
-    new_key = (request.form.get("groq_api_key") or "").strip()
-    clear_key = request.form.get("clear_groq_key") == "on"
     model = (request.form.get("groq_model") or "").strip()
-    daily_limit = request.form.get("groq_daily_limit", type=int) or 40
-    daily_limit = min(500, max(5, daily_limit))
-
-    if clear_key:
-        SettingsService.set("groq_api_key", "")
-    elif new_key:
-        SettingsService.set("groq_api_key", new_key)
+    daily_limit = min(500, max(5, request.form.get("groq_daily_limit", type=int) or 40))
     if model:
         SettingsService.set("groq_model", model)
     SettingsService.set("groq_daily_limit", str(daily_limit))
+
+    new_keys_raw = (request.form.get("groq_api_keys_bulk") or "").strip()
+    added = 0
+    if new_keys_raw:
+        added, _ = SettingsService.add_groq_keys(new_keys_raw, request.form.get("key_label", ""))
 
     AuditService.log(
         current_user,
         "UPDATE_GROQ_AI",
         target=model or "(tự chọn)",
-        detail=f"Hạn mức {daily_limit}/ngày" + (" • Đã cập nhật API Key" if new_key else (" • Đã xóa Key" if clear_key else "")),
+        detail=f"Hạn mức {daily_limit}/ngày" + (f" • Thêm +{added} Key" if added else ""),
     )
     db.session.commit()
-    flash("Đã lưu cấu hình Groq AI an toàn!", "success")
+    flash(f"Đã lưu cấu hình Groq AI!" + (f" Đã thêm {added} API Key vào kho xoay vòng." if added else ""), "success")
+    return redirect(url_for("admin.dashboard") + "#groqSection")
+
+
+@admin_bp.route("/settings/groq/keys/add", methods=["POST"])
+@login_required
+@admin_required
+def add_groq_keys():
+    raw_keys = (request.form.get("groq_api_keys_bulk") or "").strip()
+    label = (request.form.get("key_label") or "").strip()
+    added, skipped = SettingsService.add_groq_keys(raw_keys, label)
+    if added > 0:
+        AuditService.log(current_user, "ADD_GROQ_KEYS", target=f"+{added} Key", detail=f"Bỏ qua trùng/không hợp lệ: {skipped}", commit=True)
+        flash(f"Đã thêm {added} API Key vào kho xoay vòng" + (f" (bỏ qua {skipped} mục trùng/sai)." if skipped else "!"), "success")
+    else:
+        flash("Không thêm được Key nào (vui lòng dán Key dạng gsk_... chưa trùng lặp).", "warning")
+    return redirect(url_for("admin.dashboard") + "#groqSection")
+
+
+@admin_bp.route("/settings/groq/keys/<key_id>/toggle", methods=["POST"])
+@login_required
+@admin_required
+def toggle_groq_key(key_id: str):
+    ok, msg = SettingsService.toggle_groq_key(key_id)
+    if ok:
+        AuditService.log(current_user, "TOGGLE_GROQ_KEY", target=key_id, detail=msg, commit=True)
+    flash(msg, "info" if ok else "warning")
+    return redirect(url_for("admin.dashboard") + "#groqSection")
+
+
+@admin_bp.route("/settings/groq/keys/<key_id>/delete", methods=["POST"])
+@login_required
+@admin_required
+def delete_groq_key(key_id: str):
+    ok, msg = SettingsService.delete_groq_key(key_id)
+    if ok:
+        AuditService.log(current_user, "DELETE_GROQ_KEY", target=key_id, detail=msg, commit=True)
+    flash(msg, "info" if ok else "warning")
+    return redirect(url_for("admin.dashboard") + "#groqSection")
+
+
+@admin_bp.route("/settings/groq/clear-cache", methods=["POST"])
+@login_required
+@admin_required
+def clear_groq_cache():
+    removed = AiGradeCache.query.delete()
+    AuditService.log(current_user, "CLEAR_AI_CACHE", target=f"{removed} mục", detail="Xóa bộ nhớ đệm chấm câu AI")
+    db.session.commit()
+    flash(f"Đã xóa {removed} kết quả trong bộ nhớ đệm AI.", "info")
     return redirect(url_for("admin.dashboard") + "#groqSection")
 
 
@@ -169,10 +227,10 @@ def save_groq_settings():
 @admin_required
 def api_discover_groq_models():
     payload = request.get_json(silent=True) or {}
-    inline_key = str(payload.get("api_key") or "").strip()
-    if inline_key:
-        SettingsService.set("groq_api_key", inline_key, commit=True)
-    ok, models, msg = AiService.discover_available_models(inline_key or None)
+    inline_keys = str(payload.get("api_key") or "").strip()
+    if inline_keys:
+        SettingsService.add_groq_keys(inline_keys)
+    ok, models, msg = AiService.discover_available_models()
     if ok:
         AuditService.log(current_user, "SCAN_GROQ_MODELS", target=f"{len(models)} mô hình", detail=msg[:300], commit=True)
     return jsonify({"ok": ok, "models": models, "selected_model": SettingsService.get_groq_model(), "message": msg}), (200 if ok else 400)
@@ -192,6 +250,7 @@ def api_test_groq_grade():
         target_meaning="thư viện" if target == "图书馆" else target,
         sentence_zh=sentence,
         is_admin_test=True,
+        bypass_cache=True,
     )
     return jsonify(res), (200 if res.get("ok") else 400)
 
@@ -206,14 +265,7 @@ def user_detail(user_id: int):
     cal = StudyService.get_monthly_calendar(target, today.year, today.month)
     recent_logs = PracticeLog.query.filter_by(user_id=target.id).order_by(PracticeLog.created_at.desc()).limit(25).all()
     recent_exams = ExamAttempt.query.filter_by(user_id=target.id).order_by(ExamAttempt.created_at.desc()).limit(10).all()
-    return render_template(
-        "admin_user_detail.html",
-        target=target,
-        stats=stats,
-        cal=cal,
-        recent_logs=recent_logs,
-        recent_exams=recent_exams,
-    )
+    return render_template("admin_user_detail.html", target=target, stats=stats, cal=cal, recent_logs=recent_logs, recent_exams=recent_exams)
 
 
 @admin_bp.route("/backup-db")
@@ -223,12 +275,10 @@ def backup_database():
     if db.engine.dialect.name != "sqlite":
         flash("Tính năng tải tệp .db chỉ áp dụng khi chạy SQLite.", "warning")
         return redirect(url_for("admin.dashboard"))
-
     db_file = db.engine.url.database
     if not db_file or db_file == ":memory:":
         flash("Không tìm thấy tệp cơ sở dữ liệu SQLite.", "danger")
         return redirect(url_for("admin.dashboard"))
-
     src_path = Path(db_file)
     if not src_path.exists():
         flash("Không tìm thấy tệp cơ sở dữ liệu SQLite.", "danger")
@@ -383,11 +433,7 @@ def send_notification():
         return redirect(url_for("admin.dashboard"))
 
     img_path = rel_path if file_kind == "image" else None
-    if target_val == "all":
-        recipients = User.query.filter_by(is_active=True).all()
-    else:
-        u = db.session.get(User, int(target_val)) if target_val.isdigit() else None
-        recipients = [u] if u else []
+    recipients = User.query.filter_by(is_active=True).all() if target_val == "all" else ([u] if (target_val.isdigit() and (u := db.session.get(User, int(target_val)))) else [])
 
     for r in recipients:
         db.session.add(

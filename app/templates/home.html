@@ -6,10 +6,9 @@
     <div class="art-banner-card">
         <div class="art-decor-glow"></div>
         <div class="art-content">
-            <div class="art-pill"><i class="bi bi-stars"></i> KHÔNG GIAN LUYỆN NGHE CHÉP &amp; HSK 3</div>
-            <h1>Nghe chuẩn, viết chắc &amp; tự đặt câu cùng AI</h1>
-            <p>Luyện nghe Google TTS, nghe chép chính tả, luyện nét Mễ tự cách và chấm ngữ pháp câu tự nghĩ mỗi ngày.</p>
-            <div class="art-goal-bar">
+            <div class="art-pill"><i class="bi bi-stars"></i> HSK 3 STUDIO</div>
+            <h1>Nghe chuẩn, chép chắc &amp; đặt câu cùng AI</h1>
+            <div class="art-goal-bar" style="margin-top:14px;">
                 <div class="art-goal-head"><span>Mục tiêu hôm nay</span><strong id="dailyGoalText">{{ stats.today_practiced }} / {{ stats.daily_goal }} lượt</strong></div>
                 <div class="goal-track"><div class="goal-fill" id="dailyGoalFill" style="width: {{ stats.goal_pct }}%"></div></div>
             </div>
@@ -25,17 +24,11 @@
 
     <div class="streak-orange-card">
         <div class="streak-top-row">
-            <div class="streak-header"><i class="bi bi-fire"></i> ĐIỂM DANH &amp; CHUỖI NGÀY</div>
+            <div class="streak-header"><i class="bi bi-fire"></i> CHUỖI NGÀY</div>
             {% if current_user.is_authenticated %}
                 <button type="button" class="checkin-btn {% if stats.checked_in_today %}checked{% endif %}" id="dailyCheckinBtn" onclick="performDailyCheckin()" {% if stats.checked_in_today %}disabled{% endif %}>
-                    {% if stats.checked_in_today %}
-                        <i class="bi bi-check-circle-fill"></i> Đã điểm danh
-                    {% else %}
-                        <i class="bi bi-calendar2-check-fill"></i> Điểm danh (+10 Xu)
-                    {% endif %}
+                    {% if stats.checked_in_today %}<i class="bi bi-check-circle-fill"></i> Đã điểm danh{% else %}<i class="bi bi-calendar2-check-fill"></i> +10 Xu{% endif %}
                 </button>
-            {% else %}
-                <a href="{{ url_for('auth.login') }}" class="checkin-btn"><i class="bi bi-box-arrow-in-right"></i> Đăng nhập</a>
             {% endif %}
         </div>
 
@@ -46,7 +39,7 @@
 
         <div class="week-dots">
             {% for d in stats.week_days %}
-            <div class="day-col" title="{{ d.label }} ({{ d.date_str }}) — {{ 'Đã hoàn thành' if d.done else ('Hôm nay chưa điểm danh' if d.is_today else ('Bỏ lỡ' if d.state == 'missed' else 'Sắp tới')) }}">
+            <div class="day-col" title="{{ d.label }} ({{ d.date_str }})">
                 <div class="day-circle state-{{ d.state }}" {% if d.is_today %}id="todayCheckinDot"{% endif %}>
                     {% if d.done %}<i class="bi bi-fire"></i>{% elif d.is_today %}<i class="bi bi-plus-lg"></i>{% elif d.state == 'missed' %}<i class="bi bi-dash"></i>{% endif %}
                 </div>
@@ -64,9 +57,8 @@
         <a href="{{ url_for('practice.listen_studio') }}" class="spotlight-card spot-listen">
             <div class="spot-ic"><i class="bi bi-headphones"></i></div>
             <div class="spot-body">
-                <div class="spot-tag">ĐÀI NGHE &amp; PHẢN XẠ</div>
-                <h3>Phòng Luyện Nghe Google TTS</h3>
-                <p>Nghe rảnh tay nhẩm theo (Shadowing), nghe phản xạ 4 đáp án &amp; nghe bài khóa ẩn phụ đề.</p>
+                <h3>Luyện Nghe Google TTS</h3>
+                <p>Đài rảnh tay • Phản xạ • Bài khóa ẩn phụ đề</p>
             </div>
             <span class="spot-go"><i class="bi bi-arrow-right-circle-fill"></i></span>
         </a>
@@ -76,9 +68,8 @@
         <a href="{{ url_for('practice.dictation_studio') }}" class="spotlight-card spot-dictation">
             <div class="spot-ic"><i class="bi bi-earbuds"></i></div>
             <div class="spot-body">
-                <div class="spot-tag">CHẾ ĐỘ MÀN HÌNH DỌC</div>
-                <h3>Nghe Chép Chính Tả HSK 3</h3>
-                <p>Gõ chữ Hán, gõ Pinyin không dấu hoặc ghép cụm 1 tay — gợi ý 3 nấc và chấm từng chữ.</p>
+                <h3>Nghe Chép Chính Tả</h3>
+                <p>Hán tự • Pinyin • Ghép 1 tay • Gợi ý 3 nấc</p>
             </div>
             <span class="spot-go"><i class="bi bi-arrow-right-circle-fill"></i></span>
         </a>
@@ -88,17 +79,16 @@
 {% endif %}
 
 <section class="section-block">
-    <h2 class="section-title-center">Truy cập nhanh</h2>
     <div class="quick-grid">
         <button type="button" class="quick-card" onclick="openModal('addWordModal')">
             <div class="quick-icon bg-blue-soft"><i class="bi bi-plus-lg"></i></div>
-            <div class="quick-info"><strong>Thêm từ</strong><span>Tạo từ vựng cá nhân</span></div>
+            <div class="quick-info"><strong>Thêm từ</strong><span>Từ vựng cá nhân</span></div>
             <i class="bi bi-arrow-right quick-arrow"></i>
         </button>
         {% if features.feat_write %}
         <a href="{{ url_for('practice.write_studio', scope='unmastered') }}" class="quick-card">
             <div class="quick-icon bg-purple-soft"><i class="bi bi-vector-pen"></i></div>
-            <div class="quick-info"><strong>Viết nét &amp; Đặt câu AI</strong><span>Tự nghĩ câu, AI chấm ngữ pháp</span></div>
+            <div class="quick-info"><strong>Viết nét &amp; AI</strong><span>Đặt câu chấm 4 tiêu chí</span></div>
             <i class="bi bi-arrow-right quick-arrow"></i>
         </a>
         {% endif %}
@@ -108,23 +98,17 @@
             <div class="quick-info"><strong>Thi thử HSK 3</strong><span>Nghe • Đọc • Viết</span></div>
             <i class="bi bi-arrow-right quick-arrow"></i>
         </a>
-        {% elif features.feat_sentences %}
-        <a href="{{ url_for('practice.sentence_practice') }}" class="quick-card">
-            <div class="quick-icon bg-orange-soft"><i class="bi bi-puzzle-fill"></i></div>
-            <div class="quick-info"><strong>Ghép câu HSK 3</strong><span>连词成句 &amp; Điền Pinyin</span></div>
-            <i class="bi bi-arrow-right quick-arrow"></i>
-        </a>
         {% endif %}
         {% if current_user.is_authenticated and current_user.is_admin %}
         <a href="{{ url_for('manage.index') }}" class="quick-card">
             <div class="quick-icon bg-green-soft"><i class="bi bi-database-fill-gear"></i></div>
-            <div class="quick-info"><strong>Quản lý học liệu</strong><span>Khóa học &amp; JSON/CSV</span></div>
+            <div class="quick-info"><strong>Học liệu</strong><span>Khóa học &amp; JSON</span></div>
             <i class="bi bi-arrow-right quick-arrow"></i>
         </a>
         {% elif features.feat_history %}
         <a href="{{ url_for('main.history') }}" class="quick-card">
             <div class="quick-icon bg-green-soft"><i class="bi bi-calendar3"></i></div>
-            <div class="quick-info"><strong>Lịch sử &amp; Điểm danh</strong><span>Xem câu sai &amp; lịch tháng</span></div>
+            <div class="quick-info"><strong>Lịch sử</strong><span>Câu sai &amp; lịch tháng</span></div>
             <i class="bi bi-arrow-right quick-arrow"></i>
         </a>
         {% endif %}
@@ -140,16 +124,16 @@
                 <button type="button" class="pill-btn {% if loop.first %}active{% endif %}" data-category="{{ cat }}">{{ cat }}</button>
                 {% endfor %}
             </div>
-            <div class="layout-switch-group" title="Đổi kiểu hiển thị lộ trình">
-                <button type="button" class="mini-pill active" id="btnLayoutWaterfall" onclick="setRoadmapLayout('waterfall')"><i class="bi bi-columns-gap"></i> Thác nước</button>
-                <button type="button" class="mini-pill" id="btnLayoutGrid" onclick="setRoadmapLayout('grid')"><i class="bi bi-grid-3x3-gap"></i> Lưới đều</button>
+            <div class="layout-switch-group">
+                <button type="button" class="mini-pill active" id="btnLayoutWaterfall" onclick="setRoadmapLayout('waterfall')" title="Thác nước"><i class="bi bi-columns-gap"></i></button>
+                <button type="button" class="mini-pill" id="btnLayoutGrid" onclick="setRoadmapLayout('grid')" title="Lưới đều"><i class="bi bi-grid-3x3-gap"></i></button>
             </div>
         </div>
 
         {% for cat_name, cards in stats.grouped_lessons.items() %}
         <div class="roadmap-group" data-group-category="{{ cat_name }}">
             <div class="roadmap-header">
-                <div class="roadmap-title-wrap"><h3>{{ cat_name }}</h3><span class="count-chip">{{ cards|length }} bài học</span></div>
+                <div class="roadmap-title-wrap"><h3>{{ cat_name }}</h3><span class="count-chip">{{ cards|length }} bài</span></div>
             </div>
 
             <div class="roadmap-cards-container waterfall-grid">
@@ -167,14 +151,11 @@
                         {% if ls.title_pinyin %}<div class="course-py">{{ ls.title_pinyin }}</div>{% endif %}
                         <div class="course-sub">{{ ls.title_vi }}</div>
                         {% if ls.grammar_focus %}<div class="course-grammar"><i class="bi bi-pin-angle-fill"></i> {{ ls.grammar_focus }}</div>{% endif %}
-                        {% if ls.objectives_list %}
-                        <div class="card-mini-obj">{{ ls.objectives_list[0] }}</div>
-                        {% endif %}
 
                         <div class="card-meta-chips">
-                            <span class="course-set-chip"><i class="bi bi-card-list"></i> {{ item.word_count }} từ</span>
-                            {% if item.grammar_count > 0 %}<span class="course-set-chip"><i class="bi bi-diagram-3"></i> {{ item.grammar_count }} NP</span>{% endif %}
-                            {% if item.dialogue_count > 0 %}<span class="course-set-chip"><i class="bi bi-chat-quote"></i> {{ item.dialogue_count }} BK</span>{% endif %}
+                            <span class="course-set-chip" title="Từ vựng"><i class="bi bi-card-list"></i> {{ item.word_count }}</span>
+                            {% if item.grammar_count > 0 %}<span class="course-set-chip" title="Ngữ pháp"><i class="bi bi-diagram-3"></i> {{ item.grammar_count }}</span>{% endif %}
+                            {% if item.dialogue_count > 0 %}<span class="course-set-chip" title="Bài khóa"><i class="bi bi-chat-quote"></i> {{ item.dialogue_count }}</span>{% endif %}
                         </div>
 
                         <div class="diff-row">
@@ -190,10 +171,10 @@
                         <a href="{{ url_for('practice.write_studio', lesson_id=ls.id, scope='unmastered') }}" class="btn-card-write"><i class="bi bi-vector-pen"></i> Viết nét</a>
                         {% endif %}
                         {% if features.feat_listen %}
-                        <a href="{{ url_for('practice.listen_studio', lesson_id=ls.id) }}" class="btn-card-sub" title="Luyện nghe"><i class="bi bi-headphones"></i> Nghe</a>
+                        <a href="{{ url_for('practice.listen_studio', lesson_id=ls.id) }}" class="btn-card-sub" title="Luyện nghe"><i class="bi bi-headphones"></i></a>
                         {% endif %}
                         {% if features.feat_write %}
-                        <a href="{{ url_for('practice.write_studio', lesson_id=ls.id, scope='unmastered') }}" class="btn-card-sub" title="Viết nét"><i class="bi bi-vector-pen"></i></a>
+                        <a href="{{ url_for('practice.write_studio', lesson_id=ls.id, scope='unmastered') }}" class="btn-card-sub" title="Luyện viết"><i class="bi bi-vector-pen"></i></a>
                         {% endif %}
                     </div>
                 </article>
@@ -204,10 +185,9 @@
     {% else %}
         <div class="empty-state-hero">
             <div class="empty-visual"><i class="bi bi-journal-code"></i></div>
-            <h3>Chưa có lộ trình học nào trong cơ sở dữ liệu</h3>
-            <p>Quản trị viên có thể khởi tạo khóa học và nạp bài học JSON trong mục Quản lý học liệu.</p>
+            <h3>Chưa có lộ trình học nào</h3>
             {% if current_user.is_authenticated and current_user.is_admin %}
-            <div class="empty-actions"><a href="{{ url_for('manage.index') }}" class="btn-primary"><i class="bi bi-database-fill-gear"></i> Mở Quản lý học liệu</a></div>
+            <div class="empty-actions"><a href="{{ url_for('manage.index') }}" class="btn-primary"><i class="bi bi-database-fill-gear"></i> Mở Học liệu</a></div>
             {% endif %}
         </div>
     {% endif %}
@@ -216,26 +196,19 @@
 <div class="modal-backdrop" id="addWordModal">
     <div class="modal-box">
         <div class="modal-head"><h3><i class="bi bi-plus-circle-fill text-green"></i> Thêm từ vựng mới</h3><button type="button" onclick="closeModal('addWordModal')"><i class="bi bi-x-lg"></i></button></div>
-        {% if current_user.is_authenticated %}
-            {% if stats.lesson_cards %}
+        {% if current_user.is_authenticated and stats.lesson_cards %}
             <form method="POST" action="{{ url_for('main.add_word') }}" class="stack-form">
                 <label>Thuộc bài học<select name="lesson_id" required>{% for item in stats.lesson_cards %}<option value="{{ item.lesson.id }}">Bài {{ item.lesson.lesson_number }}: {{ item.lesson.title_vi }}</option>{% endfor %}</select></label>
                 <div class="two-col"><label>Chữ Hán *<input type="text" name="hanzi" required></label><label>Pinyin *<input type="text" name="pinyin" required></label></div>
                 <div class="two-col"><label>Nghĩa tiếng Việt *<input type="text" name="meaning_vi" required></label><label>Từ loại<input type="text" name="pos" value="Từ vựng"></label></div>
-                <label>Câu ví dụ ngôn ngữ đích<input type="text" name="example_zh"></label>
-                <div class="two-col"><label>Phiên âm ví dụ<input type="text" name="example_pinyin"></label><label>Dịch ví dụ<input type="text" name="example_vi"></label></div>
+                <label>Câu ví dụ<input type="text" name="example_zh"></label>
+                <div class="two-col"><label>Pinyin ví dụ<input type="text" name="example_pinyin"></label><label>Dịch ví dụ<input type="text" name="example_vi"></label></div>
                 <label>Mẹo nhớ nét<input type="text" name="writing_tip"></label>
-                {% if current_user.is_admin %}
-                <label class="checkbox-row"><input type="checkbox" name="is_public" checked><span>Xuất bản công khai cho mọi học viên (Admin)</span></label>
-                {% endif %}
+                {% if current_user.is_admin %}<label class="checkbox-row"><input type="checkbox" name="is_public" checked><span>Công khai cho mọi học viên</span></label>{% endif %}
                 <button type="submit" class="btn-primary full-width">Lưu từ vựng</button>
             </form>
-            {% else %}
-            <p class="muted-text">Chưa có bài học nào. Quản trị viên cần tạo ít nhất 1 bài học trước.</p>
-            {% endif %}
         {% else %}
-        <p class="muted-text">Vui lòng đăng nhập để thêm từ vựng cá nhân.</p>
-        <a href="{{ url_for('auth.login') }}" class="btn-primary full-width">Đi tới Đăng nhập</a>
+            <p class="muted-text">Chưa có bài học nào để gắn từ vựng.</p>
         {% endif %}
     </div>
 </div>

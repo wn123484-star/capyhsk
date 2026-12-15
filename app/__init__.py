@@ -43,7 +43,7 @@ def _auto_migrate_sqlite_schema() -> None:
             ("xp", "INTEGER NOT NULL DEFAULT 0"),
             ("daily_goal", "INTEGER NOT NULL DEFAULT 15"),
             ("sound_enabled", "BOOLEAN NOT NULL DEFAULT 1"),
-            ("auto_speak", "BOOLEAN NOT NULL DEFAULT 1"),
+            ("auto_speak", "BOOLEAN NOT NULL DEFAULT 0"),
             ("speech_rate", "FLOAT NOT NULL DEFAULT 0.9"),
             ("hanzi_size", "VARCHAR(16) NOT NULL DEFAULT 'normal'"),
         ],

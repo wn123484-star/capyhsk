@@ -1588,3 +1588,47 @@ body.hide-hanzi .hanzi-node:hover { filter: none; opacity: 1; }
     .feature-toggle-grid { grid-template-columns: 1fr; }
     .ai-rubric-grid { grid-template-columns: repeat(2, 1fr); }
 }
+/* PATCH 11: ANTI-OVERFLOW MOBILE TOPBAR, ICON-FIRST BUTTONS & GROQ KEY POOL */
+html, body { max-width: 100%; overflow-x: hidden; }
+.topbar { padding: 0 14px; gap: 8px; }
+.topbar-left, .topbar-right { min-width: 0; gap: 8px; }
+.brand-logo { white-space: nowrap; flex-shrink: 0; }
+
+.icon-pill-btn {
+    width: 32px; height: 32px; border-radius: 50%; border: none;
+    background: transparent; color: var(--text-muted);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; font-size: 0.96rem; transition: 0.15s;
+}
+.icon-pill-btn.active { background: var(--green-soft); color: var(--green-dark); }
+.icon-pill-btn:hover { color: var(--text); }
+
+.icon-action-btn {
+    height: 36px; min-width: 36px; padding: 0 10px; border-radius: 11px;
+    border: 1px solid var(--border); background: var(--surface-soft); color: var(--text);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    cursor: pointer; font-size: 0.9rem; font-weight: 700; transition: 0.15s;
+}
+.icon-action-btn:hover { border-color: var(--green); color: var(--green-dark); }
+.icon-action-btn kbd {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 5px; padding: 1px 5px; font-size: 0.68rem; color: var(--text-muted);
+}
+
+.show-tablet-only { display: none; }
+@media (max-width: 960px) {
+    .hide-tablet { display: none !important; }
+    .show-tablet-only { display: inline-flex !important; }
+}
+
+.compact-mini-select {
+    width: auto; margin-top: 0; padding: 4px 8px; border-radius: 999px;
+    font-size: 0.76rem; font-weight: 700;
+}
+
+.key-pool-list { display: flex; flex-direction: column; gap: 8px; }
+.key-pool-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 10px 13px; border-radius: 12px;
+    background: var(--surface-soft); border: 1px solid var(--border);
+}

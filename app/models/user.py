@@ -28,7 +28,7 @@ class User(UserMixin, db.Model):
     streak_days = db.Column(db.Integer, nullable=False, default=0)
     daily_goal = db.Column(db.Integer, nullable=False, default=15)
     sound_enabled = db.Column(db.Boolean, nullable=False, default=True)
-    auto_speak = db.Column(db.Boolean, nullable=False, default=True)
+    auto_speak = db.Column(db.Boolean, nullable=False, default=False)
     speech_rate = db.Column(db.Float, nullable=False, default=0.9)
     hanzi_size = db.Column(db.String(16), nullable=False, default="normal")
     last_study_date = db.Column(db.Date, nullable=True)

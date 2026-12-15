@@ -412,16 +412,19 @@ function openEditDialogueModal(data) {
 
 function toggleNavGroup(groupId) { const el = document.getElementById(groupId); if (el) el.classList.toggle("open"); }
 function scrollCarousel(elId, delta) { const el = document.getElementById(elId); if (el) el.scrollBy({ left: delta, behavior: "smooth" }); }
-function isAutoSpeakEnabled() { return document.body.getAttribute("data-autospeak") !== "0"; }
+function isAutoSpeakEnabled() { return document.body.getAttribute("data-autospeak") === "1"; }
 
 function _syncSpeechLabels(autoSpeak, rate) {
     const btn = document.getElementById("globalAutoSpeakBtn");
-    const lbl = document.getElementById("autoSpeakLabel");
+    const ic = document.getElementById("autoSpeakIcon");
     const mBtn = document.getElementById("mobileAutoSpeakBtn");
     const sel = document.getElementById("globalSpeechRate");
     const mSel = document.getElementById("mobileSpeechRate");
-    if (btn) btn.classList.toggle("active", autoSpeak);
-    if (lbl) lbl.textContent = autoSpeak ? "Tự đọc: Bật" : "Tự đọc: Tắt";
+    if (btn) {
+        btn.classList.toggle("active", autoSpeak);
+        btn.title = autoSpeak ? "Tự đọc Google: Đang Bật (nhấn để tắt)" : "Tự đọc Google: Đang Tắt (nhấn để bật)";
+    }
+    if (ic) ic.className = autoSpeak ? "bi bi-volume-up-fill" : "bi bi-volume-mute-fill";
     if (mBtn) mBtn.textContent = autoSpeak ? "Tự đọc Google: Đang Bật" : "Tự đọc Google: Đang Tắt";
     if (sel) sel.value = String(rate);
     if (mSel) mSel.value = String(rate);
@@ -429,11 +432,11 @@ function _syncSpeechLabels(autoSpeak, rate) {
 
 function initSpeechControls() {
     const loggedIn = document.body.getAttribute("data-logged-in") === "1";
-    let autoSpeak = document.body.getAttribute("data-autospeak") !== "0";
+    let autoSpeak = document.body.getAttribute("data-autospeak") === "1";
     let rate = document.body.getAttribute("data-speech-rate") || "0.9";
     let hSize = document.documentElement.getAttribute("data-hanzi-size") || "normal";
     if (!loggedIn) {
-        if (localStorage.getItem("vocapy_autospeak") !== null) autoSpeak = localStorage.getItem("vocapy_autospeak") === "1";
+        autoSpeak = localStorage.getItem("vocapy_autospeak") === "1";
         if (localStorage.getItem("vocapy_speech_rate")) rate = localStorage.getItem("vocapy_speech_rate");
         if (localStorage.getItem("vocapy_hanzi_size")) hSize = localStorage.getItem("vocapy_hanzi_size");
     }
