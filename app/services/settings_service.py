@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import threading
 import time
 from app.extensions import db
@@ -104,6 +105,28 @@ FEATURE_META = [
 DEFAULT_FEATURES = {item["key"]: item["default"] for item in FEATURE_META}
 
 
+def _clean_single_groq_token(raw_token: str) -> str:
+    s = (raw_token or "").strip()
+    if not s:
+        return ""
+    s = re.sub(r"^(?:export\s+)?[A-Za-z0-9_]*key[A-Za-z0-9_]*\s*=\s*", "", s, flags=re.IGNORECASE).strip()
+    s = s.strip("\"'` ")
+    if s.lower().startswith("bearer "):
+        s = s[7:].strip()
+    s = s.strip("\"'` ")
+    return s
+
+
+def _parse_groq_key_tokens(raw_keys_text: str) -> list[str]:
+    parts = re.split(r"[\r\n,;]+", raw_keys_text or "")
+    out: list[str] = []
+    for part in parts:
+        cleaned = _clean_single_groq_token(part)
+        if cleaned:
+            out.append(cleaned)
+    return out
+
+
 class SettingsService:
     @staticmethod
     def ensure_defaults() -> None:
@@ -179,7 +202,7 @@ class SettingsService:
                         for idx, item in enumerate(parsed, start=1):
                             if not isinstance(item, dict):
                                 continue
-                            kval = str(item.get("key") or "").strip()
+                            kval = _clean_single_groq_token(str(item.get("key") or ""))
                             if len(kval) >= 12 and not GroqApiKey.query.filter_by(api_key=kval).first():
                                 db.session.add(
                                     GroqApiKey(
@@ -190,14 +213,15 @@ class SettingsService:
                                         errors_count=int(item.get("errors") or 0),
                                         cooldown_until=int(item.get("cooldown_until") or 0),
                                         last_status=str(item.get("last_status") or "ready")[:40],
+                                        last_used_at=0,
                                     )
                                 )
                 except (json.JSONDecodeError, TypeError, ValueError):
                     pass
 
-            single_legacy = SettingsService.get("groq_api_key", "").strip()
+            single_legacy = _clean_single_groq_token(SettingsService.get("groq_api_key", ""))
             if len(single_legacy) >= 12 and not GroqApiKey.query.filter_by(api_key=single_legacy).first():
-                db.session.add(GroqApiKey(label="Key #1", api_key=single_legacy, is_enabled=True))
+                db.session.add(GroqApiKey(label="Key #1", api_key=single_legacy, is_enabled=True, last_used_at=0))
 
             SettingsService.set("groq_pool_sql_migrated", "1")
             SettingsService.set("groq_api_keys", "")
@@ -205,9 +229,9 @@ class SettingsService:
             db.session.commit()
 
         if SettingsService.get("groq_env_migrated", "0") != "1":
-            env_key = (os.getenv("GROQ_API_KEY") or "").strip()
+            env_key = _clean_single_groq_token(os.getenv("GROQ_API_KEY") or "")
             if len(env_key) >= 12 and not GroqApiKey.query.filter_by(api_key=env_key).first():
-                db.session.add(GroqApiKey(label="Key ENV", api_key=env_key, is_enabled=True))
+                db.session.add(GroqApiKey(label="Key ENV", api_key=env_key, is_enabled=True, last_used_at=0))
             SettingsService.set("groq_env_migrated", "1", commit=True)
 
     @staticmethod
@@ -215,23 +239,61 @@ class SettingsService:
         return GroqApiKey.query.order_by(GroqApiKey.id.asc()).all()
 
     @staticmethod
-    def add_groq_keys(raw_keys_text: str, custom_label: str = "") -> tuple[int, int]:
-        tokens = [
-            part.strip()
-            for line in (raw_keys_text or "").splitlines()
-            for part in line.split(",")
-            if part.strip()
-        ]
+    def serialize_groq_pool() -> dict:
+        now_ts = int(time.time())
+        key_rows = SettingsService.list_groq_keys()
+        pool = []
+        for row in key_rows:
+            cd_until = int(row.cooldown_until or 0)
+            cd_rem = max(0, cd_until - now_ts)
+            pool.append(
+                {
+                    "id": row.id,
+                    "label": row.label,
+                    "masked": SettingsService.mask_secret(row.api_key),
+                    "enabled": bool(row.is_enabled),
+                    "uses": int(row.uses_count or 0),
+                    "errors": int(row.errors_count or 0),
+                    "cooling": cd_rem > 0,
+                    "cooldown_remaining": cd_rem,
+                    "last_status": row.last_status or "ready",
+                    "last_error": row.last_error or "",
+                }
+            )
+        return {
+            "active_count": sum(1 for x in pool if x["enabled"]),
+            "total_count": len(pool),
+            "pool": pool,
+        }
+
+    @staticmethod
+    def add_groq_keys_detailed(raw_keys_text: str, custom_label: str = "") -> tuple[int, int, list[str]]:
+        tokens = _parse_groq_key_tokens(raw_keys_text)
+        if not tokens:
+            return 0, 0, ["Chưa nhập khóa API nào."]
+
         existing_keys = {row.api_key for row in GroqApiKey.query.all()}
         base_count = len(existing_keys)
         added = 0
         skipped = 0
+        reasons: list[str] = []
         base_label = (custom_label or "").strip()[:45]
 
-        for tok in tokens:
-            if len(tok) < 12 or tok in existing_keys:
+        for idx, tok in enumerate(tokens, start=1):
+            preview = SettingsService.mask_secret(tok) if len(tok) >= 8 else tok
+            if not tok.startswith("gsk_"):
                 skipped += 1
+                reasons.append(f"Mục #{idx} ({preview}): không bắt đầu bằng gsk_.")
                 continue
+            if len(tok) < 16:
+                skipped += 1
+                reasons.append(f"Mục #{idx} ({preview}): quá ngắn (cần tối thiểu 16 ký tự).")
+                continue
+            if tok in existing_keys:
+                skipped += 1
+                reasons.append(f"Mục #{idx} ({preview}): đã tồn tại trong kho.")
+                continue
+
             existing_keys.add(tok)
             seq = base_count + added + 1
             lbl = f"{base_label} #{seq}" if (base_label and len(tokens) > 1) else (base_label or f"Key #{seq}")
@@ -241,13 +303,45 @@ class SettingsService:
                     api_key=tok,
                     is_enabled=True,
                     last_status="ready",
+                    last_used_at=0,
                 )
             )
             added += 1
 
         if added > 0:
             db.session.commit()
+        return added, skipped, reasons
+
+    @staticmethod
+    def add_groq_keys(raw_keys_text: str, custom_label: str = "") -> tuple[int, int]:
+        added, skipped, _ = SettingsService.add_groq_keys_detailed(raw_keys_text, custom_label)
         return added, skipped
+
+    @staticmethod
+    def rename_groq_key(key_id: int, new_label: str) -> tuple[bool, str]:
+        row = db.session.get(GroqApiKey, int(key_id))
+        if not row:
+            return False, "Không tìm thấy API Key cần đổi nhãn."
+        clean_lbl = (new_label or "").strip()[:60]
+        if not clean_lbl:
+            return False, "Nhãn mới không được để trống."
+        old_lbl = row.label
+        row.label = clean_lbl
+        db.session.commit()
+        return True, f"Đã đổi nhãn '{old_lbl}' thành '{clean_lbl}'."
+
+    @staticmethod
+    def reset_groq_key(key_id: int) -> tuple[bool, str]:
+        row = db.session.get(GroqApiKey, int(key_id))
+        if not row:
+            return False, "Không tìm thấy API Key cần đặt lại."
+        row.is_enabled = True
+        row.cooldown_until = 0
+        row.errors_count = 0
+        row.last_error = ""
+        row.last_status = "ready"
+        db.session.commit()
+        return True, f"Đã mở lại ngay và xóa trạng thái lỗi cho {row.label}."
 
     @staticmethod
     def toggle_groq_key(key_id: int) -> tuple[bool, str]:
@@ -256,7 +350,7 @@ class SettingsService:
             return False, "Không tìm thấy API Key cần thay đổi."
         row.is_enabled = not bool(row.is_enabled)
         row.cooldown_until = 0
-        if row.is_enabled and row.last_status == "disabled":
+        if row.is_enabled and row.last_status in ("disabled", "rate_limit", "auth_error"):
             row.last_status = "ready"
         db.session.commit()
         return True, f"Đã {'bật' if row.is_enabled else 'tạm tắt'} {row.label}."
@@ -272,50 +366,58 @@ class SettingsService:
         return True, f"Đã xóa {lbl} khỏi kho xoay vòng."
 
     @staticmethod
+    def _next_lru_stamp() -> int:
+        now_ms = int(time.time() * 1000)
+        max_existing = db.session.query(db.func.max(GroqApiKey.last_used_at)).scalar() or 0
+        return max(now_ms, int(max_existing) + 1)
+
+    @staticmethod
     def pick_rotated_groq_keys() -> list[dict]:
         now = int(time.time())
+        result: list[dict] = []
         with _RR_LOCK:
-            enabled_rows = GroqApiKey.query.filter_by(is_enabled=True).order_by(GroqApiKey.id.asc()).all()
-            if not enabled_rows:
-                return []
-
-            ready = [r for r in enabled_rows if int(r.cooldown_until or 0) <= now]
-            candidates = ready if ready else sorted(enabled_rows, key=lambda x: int(x.cooldown_until or 0))
-
-            try:
-                cur_idx = int(SettingsService.get("groq_rr_index", "0") or "0")
-            except (TypeError, ValueError):
-                cur_idx = 0
-
-            start = cur_idx % len(candidates)
-            rotated_rows = candidates[start:] + candidates[:start]
-            SettingsService.set("groq_rr_index", str((cur_idx + 1) % max(1, len(candidates))), commit=True)
-
-            return [{"id": r.id, "key": r.api_key, "label": r.label} for r in rotated_rows]
+            enabled_rows = (
+                GroqApiKey.query.filter_by(is_enabled=True)
+                .order_by(GroqApiKey.last_used_at.asc(), GroqApiKey.id.asc())
+                .all()
+            )
+            if enabled_rows:
+                ready = [r for r in enabled_rows if int(r.cooldown_until or 0) <= now]
+                candidates = (
+                    ready
+                    if ready
+                    else sorted(enabled_rows, key=lambda x: (int(x.cooldown_until or 0), int(x.last_used_at or 0), x.id))
+                )
+                candidates[0].last_used_at = SettingsService._next_lru_stamp()
+                db.session.commit()
+                result = [{"id": r.id, "key": r.api_key, "label": r.label} for r in candidates]
+        return result
 
     @staticmethod
     def mark_groq_key_result(key_id: int, ok: bool, status_code: int = 200, err_detail: str = "") -> None:
         now = int(time.time())
-        row = db.session.get(GroqApiKey, int(key_id))
-        if not row:
-            return
-        if ok:
-            row.uses_count = int(row.uses_count or 0) + 1
-            row.cooldown_until = 0
-            row.last_status = "ok"
-            row.last_error = ""
-        else:
-            row.errors_count = int(row.errors_count or 0) + 1
-            row.last_error = str(err_detail or f"HTTP {status_code}")[:200]
-            if status_code == 429:
-                row.cooldown_until = now + 65
-                row.last_status = "rate_limit"
-            elif status_code in (401, 403):
-                row.cooldown_until = now + 300
-                row.last_status = "auth_error"
+        with _RR_LOCK:
+            row = db.session.get(GroqApiKey, int(key_id))
+            if not row:
+                return
+            row.last_used_at = SettingsService._next_lru_stamp()
+            if ok:
+                row.uses_count = int(row.uses_count or 0) + 1
+                row.cooldown_until = 0
+                row.last_status = "ok"
+                row.last_error = ""
             else:
-                row.last_status = f"err_{status_code}"
-        db.session.commit()
+                row.errors_count = int(row.errors_count or 0) + 1
+                row.last_error = str(err_detail or f"HTTP {status_code}")[:200]
+                if status_code == 429:
+                    row.cooldown_until = now + 65
+                    row.last_status = "rate_limit"
+                elif status_code in (401, 403):
+                    row.cooldown_until = now + 300
+                    row.last_status = "auth_error"
+                else:
+                    row.last_status = f"err_{status_code}"
+            db.session.commit()
 
     @staticmethod
     def get_groq_api_key() -> str:
@@ -328,17 +430,22 @@ class SettingsService:
 
     @staticmethod
     def get_groq_daily_limit() -> int:
+        limit = 40
         try:
             val = int(SettingsService.get("groq_daily_limit", "40") or "40")
-            return min(500, max(5, val))
+            limit = min(500, max(5, val))
         except (TypeError, ValueError):
-            return 40
+            limit = 40
+        return limit
 
     @staticmethod
     def get_cached_groq_models() -> list[dict]:
         raw = SettingsService.get("groq_models_cache", "[]")
+        models: list[dict] = []
         try:
             data = json.loads(raw)
-            return data if isinstance(data, list) else []
+            if isinstance(data, list):
+                models = data
         except (json.JSONDecodeError, TypeError, ValueError):
-            return []
+            models = []
+        return models

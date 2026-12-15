@@ -45,6 +45,7 @@ def run_qa_suite() -> int:
             failed += 1
             print(f"  [FAIL] {name} -> {detail}")
 
+    exit_code = 1
     with tempfile.TemporaryDirectory(prefix="capyhsk_qa_", ignore_cleanup_errors=True) as tmpdir:
         tmp_root = Path(tmpdir)
         db_file = tmp_root / "qa_test.db"
@@ -60,8 +61,9 @@ def run_qa_suite() -> int:
         from app.extensions import db
         from app.models.user import User
         from app.models.curriculum import Lesson, VocabWord, UserWordProgress
-        from app.models.community import Feedback, PracticeLog, AdminAuditLog, GroqApiKey
+        from app.models.community import Feedback, PracticeLog, AdminAuditLog, GroqApiKey, AiGradeCache
         from app.services.auth_service import AuthService
+        from app.services.settings_service import SettingsService
 
         class TestConfig(Config):
             TESTING = True
@@ -78,7 +80,7 @@ def run_qa_suite() -> int:
         guest_client = app.test_client()
 
         print("=" * 78)
-        print("  CAPYHSK AUTOMATED QA BOT - KIEM THU TOAN DIEN 35 KICH BAN (V12)")
+        print("  CAPYHSK AUTOMATED QA BOT - KIEM THU TOAN DIEN 41 KICH BAN (V13)")
         print("=" * 78)
 
         try:
@@ -112,13 +114,16 @@ def run_qa_suite() -> int:
                 r_adm_api_400.status_code == 400 and r_adm_api_400.is_json and r_mng_api_400.status_code == 400 and r_mng_api_400.is_json,
             )
 
-            admin_csrf = extract_csrf(admin_client.get("/login").get_data(as_text=True))
+            r_login_page = admin_client.get("/login")
+            login_html = r_login_page.get_data(as_text=True)
+            admin_csrf = extract_csrf(login_html)
             r_adm_login = admin_client.post(
                 "/login",
                 data={"csrf_token": admin_csrf, "email": "qa_admin@capyhsk.local", "password": "Admin@123456"},
                 follow_redirects=True,
             )
-            check("6. Dang nhap Admin thanh cong & Trang chu 200 OK", r_adm_login.status_code == 200 and "Quản trị" in r_adm_login.get_data(as_text=True))
+            home_html = r_adm_login.get_data(as_text=True)
+            check("6. Dang nhap Admin thanh cong & Trang chu 200 OK", r_adm_login.status_code == 200 and "Quản trị" in home_html)
 
             with app.app_context():
                 adm_u = User.query.filter_by(email="qa_admin@capyhsk.local").first()
@@ -213,7 +218,8 @@ def run_qa_suite() -> int:
             check("14. Admin bat Flashcard & Ghep cau -> 200 OK, Phan tich van tat (404)", r_toggle.status_code == 200 and user_client.get("/practice/flashcards").status_code == 200 and user_client.get("/practice/sentences").status_code == 200 and user_client.get("/analytics").status_code == 404)
 
             r_sent_hid = user_client.get(f"/practice/sentences?lesson_id={ls_hid_id}")
-            check("15. RBAC Ghep cau: Hoc vien khong xem trom duoc ngu phap bai dang an", r_sent_hid.status_code == 200 and "请把护照给我看一下" not in r_sent_hid.get_data(as_text=True))
+            sent_hid_html = r_sent_hid.get_data(as_text=True)
+            check("15. RBAC Ghep cau: Hoc vien khong xem trom duoc ngu phap bai dang an", r_sent_hid.status_code == 200 and "请把护照给我看一下" not in sent_hid_html and "\\u62a4\\u7167" not in sent_hid_html)
 
             u_csrf = extract_csrf(user_client.get("/").get_data(as_text=True))
             r_chk1 = user_client.post("/api/checkin", headers={"X-CSRF-Token": u_csrf}).get_json()
@@ -293,14 +299,15 @@ def run_qa_suite() -> int:
             dict_html = r_dict.get_data(as_text=True)
             check("24. Listen & Dictation giu tab/level, tach #dictEmptyState, dung lcsDiffHtml", r_listen.status_code == 200 and 'id="listenFilterTab"' in listen_html and r_dict.status_code == 200 and 'id="dictEmptyState"' in dict_html and "lcsDiffHtml(" in dict_html)
 
+            u_hid_html = user_client.get(f"/practice/dictation?lesson_id={ls_hid_id}").get_data(as_text=True)
+            a_hid_html = admin_client.get(f"/practice/dictation?lesson_id={ls_hid_id}").get_data(as_text=True)
+            tts_status = user_client.get("/api/tts").status_code
             check(
                 "25. RBAC Nghe chep & TTS an toan",
-                "护照" not in user_client.get(f"/practice/dictation?lesson_id={ls_hid_id}").get_data(as_text=True)
-                and "护照" in admin_client.get(f"/practice/dictation?lesson_id={ls_hid_id}").get_data(as_text=True)
-                and user_client.get("/api/tts").status_code == 400,
+                "护照" not in u_hid_html and "护照" in a_hid_html and tts_status == 400,
+                f"user_has={'护照' in u_hid_html}, admin_has={'护照' in a_hid_html}, tts={tts_status}",
             )
 
-            from app.services.settings_service import SettingsService
             with app.app_context():
                 env_row = GroqApiKey.query.filter_by(api_key="gsk_env_initial_seed_key_0001").first()
                 env_row_id = env_row.id if env_row else 0
@@ -365,7 +372,7 @@ def run_qa_suite() -> int:
             with patch("app.services.ai_service.requests.post", side_effect=_mock_groq_post):
                 r_ai1 = user_client.post("/api/ai/grade-sentence", json={"word_id": w1_id, "sentence": "我喜欢去图书馆看书"}, headers={"X-CSRF-Token": u_csrf}).get_json()
                 r_ai2 = user_client.post("/api/ai/grade-sentence", json={"word_id": w1_id, "sentence": "我每天都在图书馆学习"}, headers={"X-CSRF-Token": u_csrf}).get_json()
-            check("33. Xoay vong Round-Robin SQL: 2 luot cham lien tiep dung 2 Key khac nhau", r_ai1.get("ok") and r_ai2.get("ok") and len(used_auth_headers) == 2 and used_auth_headers[0] != used_auth_headers[1], f"used={used_auth_headers}")
+            check("33. Xoay vong LRU SQL: 2 luot cham lien tiep dung 2 Key khac nhau", r_ai1.get("ok") and r_ai2.get("ok") and len(used_auth_headers) == 2 and used_auth_headers[0] != used_auth_headers[1], f"used={used_auth_headers}")
 
             r_ai_cached = user_client.post("/api/ai/grade-sentence", json={"word_id": w1_id, "sentence": "我喜欢去图书馆看书"}, headers={"X-CSRF-Token": u_csrf}).get_json()
             check("34. AiGradeCache tra ket qua ngay lan 2 (cached=True, 0 token)", r_ai_cached.get("ok") and r_ai_cached.get("cached") is True and r_ai_cached.get("tokens_used") == 0)
@@ -386,6 +393,72 @@ def run_qa_suite() -> int:
             with patch("app.services.ai_service.requests.post", side_effect=_mock_failover_post):
                 r_fo = user_client.post("/api/ai/grade-sentence", json={"word_id": w1_id, "sentence": "图书馆很大"}, headers={"X-CSRF-Token": u_csrf}).get_json()
             check("35. Tu dong Failover: Key 1 dinh 429 -> nhay sang Key 2 cham thanh cong", r_fo.get("ok") and call_seq["n"] == 2 and r_fo.get("score") == 90, f"calls={call_seq['n']}, res={r_fo}")
+
+            r_api_add = admin_client.post(
+                "/admin/api/groq/keys/add",
+                json={"raw_keys": 'GROQ_API_KEY="gsk_clean_gamma_333333"\nBearer gsk_short\ninvalid_key_format', "label": "Gamma"},
+                headers={"X-CSRF-Token": admin_csrf},
+            )
+            add_json = r_api_add.get_json() or {}
+            check(
+                "36. API them Key lam sach GROQ_API_KEY=/ngoac kep & bao ly do bo qua",
+                r_api_add.status_code == 200 and add_json.get("added") == 1 and add_json.get("skipped") == 2 and len(add_json.get("reasons", [])) == 2,
+                f"res={add_json}",
+            )
+
+            r_save_with_key = admin_client.post(
+                "/admin/settings/groq",
+                data={"csrf_token": admin_csrf, "groq_model": "llama-3.1-8b-instant", "groq_daily_limit": "55", "groq_api_keys_bulk": "gsk_save_delta_444444", "key_label": "Delta"},
+                follow_redirects=True,
+            )
+            with app.app_context():
+                delta_row = GroqApiKey.query.filter_by(api_key="gsk_save_delta_444444").first()
+                delta_id = delta_row.id if delta_row else 0
+                delta_lbl = delta_row.label if delta_row else ""
+            check("37. Nut Luu cau hinh luu luon Key + Nhan vua dan", r_save_with_key.status_code == 200 and delta_id > 0 and delta_lbl == "Delta")
+
+            r_ren = admin_client.post(f"/admin/api/groq/keys/{delta_id}/rename", json={"label": "Delta VIP"}, headers={"X-CSRF-Token": admin_csrf}).get_json()
+            r_rst = admin_client.post(f"/admin/api/groq/keys/{k1_id}/reset", headers={"X-CSRF-Token": admin_csrf}).get_json()
+            check("38. API Doi nhan (Rename) & Mo lai ngay (Reset 429) hoat dong", bool(r_ren.get("ok")) and bool(r_rst.get("ok")))
+
+            with patch("app.services.ai_service.requests.get", return_value=_FakeResp(200, fake_models)):
+                r_scan_lbl = admin_client.post(
+                    "/admin/api/groq/discover-models",
+                    json={"api_key": "gsk_scan_eps_55555555", "key_label": "Epsilon"},
+                    headers={"X-CSRF-Token": admin_csrf},
+                ).get_json()
+            with app.app_context():
+                eps_row = GroqApiKey.query.filter_by(api_key="gsk_scan_eps_55555555").first()
+                eps_ok = eps_row is not None and eps_row.label == "Epsilon"
+            check("39. Quet mo hinh giu dung nhan key_label & tra pool_info dong bo", bool(r_scan_lbl.get("ok")) and eps_ok and "pool_info" in r_scan_lbl)
+
+            with app.app_context():
+                cache_before = AiGradeCache.query.count()
+            with patch("app.services.ai_service.requests.post", side_effect=_mock_groq_post):
+                r_adm_test = admin_client.post(
+                    "/admin/api/groq/test-grade",
+                    json={"target": "图书馆", "sentence": "我每天早上都去图书馆看中文书。"},
+                    headers={"X-CSRF-Token": admin_csrf},
+                ).get_json()
+            with app.app_context():
+                cache_after = AiGradeCache.query.count()
+            check("40. Admin Cham thu KHONG ghi ban vao AiGradeCache & tra pool_info", bool(r_adm_test.get("ok")) and cache_after == cache_before and "pool_info" in r_adm_test, f"before={cache_before}, after={cache_after}")
+
+            r_fav = guest_client.get("/favicon.ico")
+            manifest_txt = r_manifest.get_data(as_text=True)
+            logo_ok = (
+                r_fav.status_code == 200
+                and "image/png" in (r_fav.content_type or "")
+                and "mascot-logo.png" in manifest_txt
+                and "favicon.svg" not in manifest_txt
+                and "mascot-logo.png" in home_html
+                and "favicon.svg" not in home_html
+                and "mascot-logo.png" in login_html
+                and "favicon.svg" not in login_html
+            )
+            r_fav.close()
+            check("41. Dong bo 100% Logo & Favicon dung chung mascot-logo.png (bo favicon.svg)", logo_ok, f"fav_ct={r_fav.content_type}")
+            exit_code = 0 if failed == 0 else 1
         finally:
             with app.app_context():
                 db.session.remove()
@@ -395,7 +468,7 @@ def run_qa_suite() -> int:
         print("-" * 78)
         print(f"  KET QUA BOT KIEM THU: {passed} DAT / {failed} LOI (TONG {passed + failed} KICH BAN)")
         print("=" * 78)
-        return 0 if failed == 0 else 1
+    return exit_code
 
 
 if __name__ == "__main__":

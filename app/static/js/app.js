@@ -187,6 +187,11 @@ async function apiFetchJson(url, options) {
     setRoadmapLayout(savedLayout, true);
     initSpeechControls();
 
+    document.querySelectorAll(".flash-toast").forEach(el => {
+        const delay = el.classList.contains("flash-danger") ? 8500 : 5500;
+        setTimeout(() => { if (el && el.parentElement) el.remove(); }, delay);
+    });
+
     document.addEventListener("keydown", (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
             e.preventDefault();

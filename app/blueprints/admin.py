@@ -84,26 +84,9 @@ def dashboard():
         "ai_cache_count": AiGradeCache.query.count(),
     }
 
-    now_ts = int(time.time())
-    key_rows = SettingsService.list_groq_keys()
-    masked_pool = [
-        {
-            "id": row.id,
-            "label": row.label,
-            "masked": SettingsService.mask_secret(row.api_key),
-            "enabled": bool(row.is_enabled),
-            "uses": int(row.uses_count or 0),
-            "errors": int(row.errors_count or 0),
-            "cooling": int(row.cooldown_until or 0) > now_ts,
-            "last_status": row.last_status or "ready",
-            "last_error": row.last_error or "",
-        }
-        for row in key_rows
-    ]
+    pool_info = SettingsService.serialize_groq_pool()
     groq_info = {
-        "active_count": sum(1 for x in masked_pool if x["enabled"]),
-        "total_count": len(masked_pool),
-        "pool": masked_pool,
+        **pool_info,
         "model": SettingsService.get_groq_model(),
         "daily_limit": SettingsService.get_groq_daily_limit(),
         "cached_models": SettingsService.get_cached_groq_models(),
@@ -161,9 +144,12 @@ def save_groq_settings():
     SettingsService.set("groq_daily_limit", str(daily_limit))
 
     new_keys_raw = (request.form.get("groq_api_keys_bulk") or "").strip()
+    key_label = (request.form.get("key_label") or "").strip()
     added = 0
+    skipped = 0
+    reasons: list[str] = []
     if new_keys_raw:
-        added, _ = SettingsService.add_groq_keys(new_keys_raw, request.form.get("key_label", ""))
+        added, skipped, reasons = SettingsService.add_groq_keys_detailed(new_keys_raw, key_label)
 
     AuditService.log(
         current_user,
@@ -172,7 +158,12 @@ def save_groq_settings():
         detail=f"Hạn mức {daily_limit}/ngày" + (f" • Thêm +{added} Key" if added else ""),
     )
     db.session.commit()
-    flash("Đã lưu cấu hình Groq AI!" + (f" Đã thêm {added} API Key vào kho xoay vòng." if added else ""), "success")
+    msg = "Đã lưu cấu hình Groq AI!"
+    if added > 0:
+        msg += f" Đã thêm +{added} Key vào kho xoay vòng."
+    if skipped > 0:
+        msg += f" Bỏ qua {skipped} mục ({'; '.join(reasons[:2])})."
+    flash(msg, "warning" if (skipped > 0 and added == 0) else "success")
     return redirect(url_for("admin.dashboard") + "#groqSection")
 
 
@@ -182,13 +173,87 @@ def save_groq_settings():
 def add_groq_keys():
     raw_keys = (request.form.get("groq_api_keys_bulk") or "").strip()
     label = (request.form.get("key_label") or "").strip()
-    added, skipped = SettingsService.add_groq_keys(raw_keys, label)
+    added, skipped, reasons = SettingsService.add_groq_keys_detailed(raw_keys, label)
     if added > 0:
-        AuditService.log(current_user, "ADD_GROQ_KEYS", target=f"+{added} Key", detail=f"Bỏ qua trùng/không hợp lệ: {skipped}", commit=True)
-        flash(f"Đã thêm {added} API Key vào kho xoay vòng" + (f" (bỏ qua {skipped} mục trùng/sai)." if skipped else "!"), "success")
+        AuditService.log(current_user, "ADD_GROQ_KEYS", target=f"+{added} Key", detail=f"Bỏ qua: {skipped}", commit=True)
+        extra = f" (bỏ qua {skipped}: {'; '.join(reasons[:2])})" if skipped else "!"
+        flash(f"Đã thêm {added} API Key vào kho xoay vòng{extra}", "success")
     else:
-        flash("Không thêm được Key nào (vui lòng dán Key dạng gsk_... chưa trùng lặp).", "warning")
+        detail = "; ".join(reasons[:2]) if reasons else "vui lòng dán Key dạng gsk_... chưa trùng lặp."
+        flash(f"Không thêm được Key nào ({detail})", "warning")
     return redirect(url_for("admin.dashboard") + "#groqSection")
+
+
+@admin_bp.route("/api/groq/keys/add", methods=["POST"])
+@login_required
+@admin_required
+def api_add_groq_keys():
+    payload = request.get_json(silent=True) or {}
+    raw_keys = str(payload.get("raw_keys") or payload.get("groq_api_keys_bulk") or "").strip()
+    label = str(payload.get("label") or payload.get("key_label") or "").strip()
+    added, skipped, reasons = SettingsService.add_groq_keys_detailed(raw_keys, label)
+    if added > 0:
+        AuditService.log(current_user, "ADD_GROQ_KEYS", target=f"+{added} Key", detail=f"Bỏ qua: {skipped}", commit=True)
+        msg = f"Đã thêm {added} API Key vào kho xoay vòng."
+        if skipped > 0:
+            msg += f" Bỏ qua {skipped} mục."
+    else:
+        msg = "Không thêm được Key nào."
+    return (
+        jsonify(
+            {
+                "ok": added > 0,
+                "added": added,
+                "skipped": skipped,
+                "reasons": reasons,
+                "message": msg,
+                "pool_info": SettingsService.serialize_groq_pool(),
+            }
+        ),
+        (200 if added > 0 else 400),
+    )
+
+
+@admin_bp.route("/api/groq/keys/<int:key_id>/rename", methods=["POST"])
+@login_required
+@admin_required
+def api_rename_groq_key(key_id: int):
+    payload = request.get_json(silent=True) or {}
+    new_label = str(payload.get("label") or "").strip()
+    ok, msg = SettingsService.rename_groq_key(key_id, new_label)
+    if ok:
+        AuditService.log(current_user, "RENAME_GROQ_KEY", target=f"Key#{key_id}", detail=msg, commit=True)
+    return jsonify({"ok": ok, "message": msg, "pool_info": SettingsService.serialize_groq_pool()}), (200 if ok else 400)
+
+
+@admin_bp.route("/api/groq/keys/<int:key_id>/reset", methods=["POST"])
+@login_required
+@admin_required
+def api_reset_groq_key(key_id: int):
+    ok, msg = SettingsService.reset_groq_key(key_id)
+    if ok:
+        AuditService.log(current_user, "RESET_GROQ_KEY", target=f"Key#{key_id}", detail=msg, commit=True)
+    return jsonify({"ok": ok, "message": msg, "pool_info": SettingsService.serialize_groq_pool()}), (200 if ok else 404)
+
+
+@admin_bp.route("/api/groq/keys/<int:key_id>/toggle", methods=["POST"])
+@login_required
+@admin_required
+def api_toggle_groq_key(key_id: int):
+    ok, msg = SettingsService.toggle_groq_key(key_id)
+    if ok:
+        AuditService.log(current_user, "TOGGLE_GROQ_KEY", target=f"Key#{key_id}", detail=msg, commit=True)
+    return jsonify({"ok": ok, "message": msg, "pool_info": SettingsService.serialize_groq_pool()}), (200 if ok else 404)
+
+
+@admin_bp.route("/api/groq/keys/<int:key_id>/delete", methods=["POST"])
+@login_required
+@admin_required
+def api_delete_groq_key(key_id: int):
+    ok, msg = SettingsService.delete_groq_key(key_id)
+    if ok:
+        AuditService.log(current_user, "DELETE_GROQ_KEY", target=f"Key#{key_id}", detail=msg, commit=True)
+    return jsonify({"ok": ok, "message": msg, "pool_info": SettingsService.serialize_groq_pool()}), (200 if ok else 404)
 
 
 @admin_bp.route("/settings/groq/keys/<int:key_id>/toggle", methods=["POST"])
@@ -218,7 +283,7 @@ def delete_groq_key(key_id: int):
 @admin_required
 def api_test_single_groq_key(key_id: int):
     ok, msg = AiService.test_single_key(key_id)
-    return jsonify({"ok": ok, "message": msg}), (200 if ok else 503)
+    return jsonify({"ok": ok, "message": msg, "pool_info": SettingsService.serialize_groq_pool()}), (200 if ok else 503)
 
 
 @admin_bp.route("/settings/groq/clear-cache", methods=["POST"])
@@ -238,9 +303,12 @@ def clear_groq_cache():
 def api_discover_groq_models():
     payload = request.get_json(silent=True) or {}
     inline_keys = str(payload.get("api_key") or "").strip()
+    inline_label = str(payload.get("key_label") or "").strip()
     added = 0
+    skipped = 0
+    reasons: list[str] = []
     if inline_keys:
-        added, _ = SettingsService.add_groq_keys(inline_keys)
+        added, skipped, reasons = SettingsService.add_groq_keys_detailed(inline_keys, inline_label)
     ok, models, msg = AiService.discover_available_models()
     if ok:
         AuditService.log(current_user, "SCAN_GROQ_MODELS", target=f"{len(models)} mô hình", detail=msg[:300], commit=True)
@@ -251,6 +319,9 @@ def api_discover_groq_models():
                 "models": models,
                 "selected_model": SettingsService.get_groq_model(),
                 "added_keys": added,
+                "skipped_keys": skipped,
+                "reasons": reasons,
+                "pool_info": SettingsService.serialize_groq_pool(),
                 "message": msg,
             }
         ),
@@ -263,8 +334,8 @@ def api_discover_groq_models():
 @admin_required
 def api_test_groq_grade():
     payload = request.get_json(silent=True) or {}
-    sentence = str(payload.get("sentence") or "我喜欢去图书馆看书。").strip()
-    target = str(payload.get("target") or "图书馆").strip()
+    sentence = str(payload.get("sentence") or "").strip() or "我喜欢去图书馆看书。"
+    target = str(payload.get("target") or "").strip() or "图书馆"
     res = AiService.grade_sentence(
         user=current_user,
         target_hanzi=target,
@@ -275,6 +346,8 @@ def api_test_groq_grade():
         bypass_cache=True,
     )
     status = 200 if res.get("ok") else int(res.get("http_status") or 503)
+    res["pool_info"] = SettingsService.serialize_groq_pool()
+    res["http_status"] = status
     return jsonify(res), status
 
 

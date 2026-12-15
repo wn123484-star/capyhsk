@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ sheet_title }} • {{ app_name }}</title>
+    {% if favicon_file %}
+    <link rel="icon" type="{{ favicon_mime }}" href="{{ url_for('static', filename=favicon_file, v='13.0') }}">
+    {% endif %}
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet">
     <style>
         :root { --zh: 'KaiTi', 'STKaiti', 'Noto Serif SC', 'Microsoft YaHei', serif; }

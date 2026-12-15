@@ -86,7 +86,8 @@ h1, h2, h3, h4 { margin: 0; }
     height: 62px;
     background: var(--surface);
     border-bottom: 1px solid var(--border);
-    padding: 0 20px;
+    padding: 0 14px;
+    gap: 8px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -94,7 +95,7 @@ h1, h2, h3, h4 { margin: 0; }
     top: 0;
     z-index: 40;
 }
-.topbar-left, .topbar-right { display: flex; align-items: center; gap: 12px; }
+.topbar-left, .topbar-right { display: flex; align-items: center; min-width: 0; gap: 8px; }
 .mobile-menu-btn {
     display: none;
     background: var(--surface-soft);
@@ -104,7 +105,7 @@ h1, h2, h3, h4 { margin: 0; }
     color: var(--text);
     cursor: pointer;
 }
-.brand-logo { display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 1.2rem; }
+.brand-logo { display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 1.2rem; white-space: nowrap; flex-shrink: 0; }
 .mascot-badge {
     width: 34px;
     height: 34px;
@@ -685,9 +686,10 @@ textarea { resize: vertical; }
     display: flex;
     align-items: center;
     justify-content: center;
-    touch-action: none;
-    user-select: none;
-}
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+    }
 [data-theme="dark"] .mizige-stage {
     background-color: #162032;
     border-color: #f87171;
@@ -944,8 +946,32 @@ textarea { resize: vertical; }
 .lb-info { flex: 1; display: flex; flex-direction: column; }
 .lb-xp { font-weight: 800; color: var(--green); }
 
-.flash-stack { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
-.flash-toast { padding: 11px 15px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 0.86rem; }
+.flash-stack {
+    position: fixed;
+    top: 74px;
+    right: 16px;
+    z-index: 1200;
+    width: min(440px, calc(100vw - 24px));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 0;
+    pointer-events: none;
+}
+.flash-toast {
+    padding: 12px 15px;
+    border-radius: 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    font-weight: 600;
+    font-size: 0.86rem;
+    pointer-events: auto;
+    border: 1px solid var(--border);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
+    animation: modalPopIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
 .flash-success { background: var(--green-soft); color: var(--green-dark); }
 .flash-danger { background: var(--coral-soft); color: #dc2626; }
 .flash-warning, .flash-info { background: var(--orange-soft); color: #c2410c; }
@@ -1590,9 +1616,6 @@ body.hide-hanzi .hanzi-node:hover { filter: none; opacity: 1; }
 }
 /* PATCH 11: ANTI-OVERFLOW MOBILE TOPBAR, ICON-FIRST BUTTONS & GROQ KEY POOL */
 html, body { max-width: 100%; overflow-x: clip; }
-.topbar { padding: 0 14px; gap: 8px; }
-.topbar-left, .topbar-right { min-width: 0; gap: 8px; }
-.brand-logo { white-space: nowrap; flex-shrink: 0; }
 
 .icon-pill-btn {
     width: 32px; height: 32px; border-radius: 50%; border: none;
@@ -1632,11 +1655,13 @@ html, body { max-width: 100%; overflow-x: clip; }
     padding: 10px 13px; border-radius: 12px;
     background: var(--surface-soft); border: 1px solid var(--border);
 }
-.mizige-stage { touch-action: none; user-select: none; -webkit-user-select: none; }
 .mobile-logout-row { display: none; margin-top: 8px; }
+.groq-test-row { display: grid; grid-template-columns: 180px 1fr; gap: 8px; }
 
 @media (max-width: 768px) {
     .main-area { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+    .flash-stack { top: 68px; left: 12px; right: 12px; width: auto; }
+    .groq-test-row { grid-template-columns: 1fr; }
     .notif-popover {
         position: fixed !important;
         top: 64px !important;

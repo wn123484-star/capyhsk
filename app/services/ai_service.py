@@ -305,7 +305,7 @@ class AiService:
 
         norm_for_key = re.sub(r"\s+", "", clean_sent)
         cache_key = hashlib.sha256(f"{clean_word}|{norm_for_key}|{model_name}".encode("utf-8")).hexdigest()
-        if not bypass_cache:
+        if not bypass_cache and not is_admin_test:
             cached_row = AiGradeCache.query.filter_by(cache_key=cache_key).first()
             if cached_row:
                 parsed_cache = _extract_json_object(cached_row.result_json)
@@ -411,23 +411,24 @@ class AiService:
                 cached=False,
                 key_label=key_entry["label"],
             )
-            try:
-                old_cache = AiGradeCache.query.filter_by(cache_key=cache_key).first()
-                if old_cache:
-                    old_cache.result_json = json.dumps(normalized, ensure_ascii=False)
-                else:
-                    db.session.add(
-                        AiGradeCache(
-                            cache_key=cache_key,
-                            target_word=clean_word[:60],
-                            sentence_zh=clean_sent[:300],
-                            model_name=model_name[:120],
-                            result_json=json.dumps(normalized, ensure_ascii=False),
+            if not is_admin_test:
+                try:
+                    old_cache = AiGradeCache.query.filter_by(cache_key=cache_key).first()
+                    if old_cache:
+                        old_cache.result_json = json.dumps(normalized, ensure_ascii=False)
+                    else:
+                        db.session.add(
+                            AiGradeCache(
+                                cache_key=cache_key,
+                                target_word=clean_word[:60],
+                                sentence_zh=clean_sent[:300],
+                                model_name=model_name[:120],
+                                result_json=json.dumps(normalized, ensure_ascii=False),
+                            )
                         )
-                    )
-                db.session.commit()
-            except Exception:
-                db.session.rollback()
+                    db.session.commit()
+                except Exception:
+                    db.session.rollback()
             return normalized
 
         return {

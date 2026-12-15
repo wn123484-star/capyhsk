@@ -6,13 +6,14 @@
     <meta name="csrf-token" content="{{ csrf_token }}">
     <title>Đăng ký • {{ app_name }}</title>
     {% if favicon_file %}
-    <link rel="icon" type="{{ favicon_mime }}" href="{{ url_for('static', filename=favicon_file) }}">
-    <link rel="apple-touch-icon" href="{{ url_for('static', filename=favicon_file) }}">
+    <link rel="icon" type="{{ favicon_mime }}" href="{{ url_for('static', filename=favicon_file, v='13.0') }}">
+    <link rel="shortcut icon" type="{{ favicon_mime }}" href="{{ url_for('static', filename=favicon_file, v='13.0') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename=favicon_file, v='13.0') }}">
     {% endif %}
     <script>(function(){document.documentElement.setAttribute("data-theme",localStorage.getItem("vocapy_theme")||"light");})();</script>
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     {% if has_offline_icons %}<link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons/bootstrap-icons.min.css') }}">{% else %}<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">{% endif %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/vocapy.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/vocapy.css', v='13.0') }}">
 </head>
 <body class="auth-body">
     <button type="button" class="auth-theme-fab" id="themeToggleBtn" title="Chuyển chế độ Sáng / Tối"><i class="bi bi-moon-stars-fill" id="themeIcon"></i><span id="themeText" style="display:none;">Tối</span></button>
@@ -40,6 +41,6 @@
         </div>
         <p class="auth-tagline">Miễn phí • Thú vị • Hiệu quả</p>
     </div>
-    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/app.js', v='13.0') }}"></script>
 </body>
 </html>

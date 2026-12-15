@@ -78,13 +78,16 @@ def _auto_migrate_sqlite_schema() -> None:
             ("wrong_count", "INTEGER NOT NULL DEFAULT 0"),
             ("is_bookmarked", "BOOLEAN NOT NULL DEFAULT 0"),
         ],
-        "daily_activities": [
-            ("correct_answers", "INTEGER NOT NULL DEFAULT 0"),
-            ("xp_earned", "INTEGER NOT NULL DEFAULT 0"),
-            ("checked_in", "BOOLEAN NOT NULL DEFAULT 0"),
-            ("checked_in_at", "DATETIME"),
-        ],
-    }
+            "daily_activities": [
+                ("correct_answers", "INTEGER NOT NULL DEFAULT 0"),
+                ("xp_earned", "INTEGER NOT NULL DEFAULT 0"),
+                ("checked_in", "BOOLEAN NOT NULL DEFAULT 0"),
+                ("checked_in_at", "DATETIME"),
+            ],
+            "groq_api_keys": [
+                ("last_used_at", "BIGINT NOT NULL DEFAULT 0"),
+            ],
+        }
     changed = False
     for table, columns in migrations.items():
         if table not in table_names:
@@ -192,6 +195,7 @@ def _register_error_handlers(app: Flask) -> None:
 def create_app(config_class=Config) -> Flask:
     app = Flask(__name__)
     app.config.from_object(config_class)
+    app.json.ensure_ascii = False
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     db.init_app(app)
@@ -253,14 +257,16 @@ def create_app(config_class=Config) -> Flask:
     def favicon_route():
         static_root = Path(app.static_folder)
         for rel in (
+            "icons/brand/mascot-logo.png",
+            "icons/brand/mascot-logo.webp",
             "icons/brand/favicon.ico",
             "icons/brand/favicon.svg",
-            "icons/brand/mascot-logo.webp",
-            "icons/brand/mascot-logo.png",
         ):
             target = static_root / rel
             if target.exists():
-                return send_from_directory(target.parent, target.name)
+                resp = send_from_directory(target.parent, target.name)
+                resp.headers["Cache-Control"] = "public, max-age=86400"
+                return resp
         return ("", 204)
 
     @app.context_processor
@@ -268,8 +274,8 @@ def create_app(config_class=Config) -> Flask:
         static_root = Path(app.static_folder)
         mascot_file = None
         for candidate in (
-            "icons/brand/mascot-logo.webp",
             "icons/brand/mascot-logo.png",
+            "icons/brand/mascot-logo.webp",
             "icons/brand/mascot-logo.svg",
             "icons/brand/favicon.svg",
         ):
@@ -278,16 +284,7 @@ def create_app(config_class=Config) -> Flask:
                 break
 
         favicon_file = mascot_file
-        if (static_root / "icons/brand/favicon.ico").exists():
-            favicon_file = "icons/brand/favicon.ico"
-        elif (
-            (static_root / "icons/brand/favicon.svg").exists()
-            and mascot_file
-            and (static_root / mascot_file).stat().st_size > 400_000
-        ):
-            favicon_file = "icons/brand/favicon.svg"
-
-        favicon_mime = "image/svg+xml"
+        favicon_mime = "image/png"
         if favicon_file:
             if favicon_file.endswith(".png"):
                 favicon_mime = "image/png"
@@ -295,6 +292,8 @@ def create_app(config_class=Config) -> Flask:
                 favicon_mime = "image/webp"
             elif favicon_file.endswith(".ico"):
                 favicon_mime = "image/x-icon"
+            elif favicon_file.endswith(".svg"):
+                favicon_mime = "image/svg+xml"
 
         unread_count = 0
         recent_notifs = []

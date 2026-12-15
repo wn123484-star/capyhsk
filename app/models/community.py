@@ -132,4 +132,5 @@ class GroqApiKey(db.Model):
     cooldown_until = db.Column(db.Integer, nullable=False, default=0)
     last_status = db.Column(db.String(40), nullable=False, default="ready")
     last_error = db.Column(db.String(200), nullable=False, default="")
+    last_used_at = db.Column(db.BigInteger, nullable=False, default=0, index=True)
     created_at = db.Column(db.DateTime, default=utc_now_naive, index=True)

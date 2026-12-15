@@ -5,8 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Lỗi {{ code }} • {{ app_name }}</title>
     {% if favicon_file %}
-    <link rel="icon" type="{{ favicon_mime }}" href="{{ url_for('static', filename=favicon_file) }}">
-    <link rel="apple-touch-icon" href="{{ url_for('static', filename=favicon_file) }}">
+    <link rel="icon" type="{{ favicon_mime }}" href="{{ url_for('static', filename=favicon_file, v='13.0') }}">
+    <link rel="shortcut icon" type="{{ favicon_mime }}" href="{{ url_for('static', filename=favicon_file, v='13.0') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename=favicon_file, v='13.0') }}">
     {% endif %}
     <script>(function(){document.documentElement.setAttribute("data-theme",localStorage.getItem("vocapy_theme")||"light");})();</script>
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -15,7 +16,7 @@
     {% else %}
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     {% endif %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/vocapy.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/vocapy.css', v='13.0') }}">
 </head>
 <body class="auth-body">
     <div class="error-wrapper">
