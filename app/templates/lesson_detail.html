@@ -83,7 +83,9 @@
         </div>
 
         <div class="lesson-hero-btns">
-            <a href="{{ url_for('practice.write_studio', lesson_id=lesson.id, scope='unmastered') }}" class="btn-primary"><i class="bi bi-vector-pen"></i> Luyện viết nét</a>
+            <a href="{{ url_for('practice.listen_studio', lesson_id=lesson.id) }}" class="btn-primary"><i class="bi bi-headphones"></i> Nghe bài này</a>
+            <a href="{{ url_for('practice.dictation_studio', lesson_id=lesson.id) }}" class="btn-gold-sm"><i class="bi bi-earbuds"></i> Nghe chép</a>
+            <a href="{{ url_for('practice.write_studio', lesson_id=lesson.id, scope='unmastered') }}" class="btn-light"><i class="bi bi-vector-pen"></i> Viết nét</a>
             <a href="{{ url_for('practice.sentence_practice', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-puzzle-fill"></i> Ghép câu</a>
             <a href="{{ url_for('practice.flashcards', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-card-heading"></i> Flashcard</a>
             <a href="{{ url_for('practice.reflex_game', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-lightning-charge-fill"></i> Phản xạ</a>

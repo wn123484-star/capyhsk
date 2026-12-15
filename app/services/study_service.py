@@ -334,6 +334,127 @@ class StudyService:
                         )
 
         return {"scramble": scramble_items, "fill": fill_items}
+        @staticmethod
+        def build_listening_pack(user: User | None, lesson_id: int | None = None, scope: str = "all") -> dict:
+            is_adm = StudyService.is_admin(user)
+            uid = user.id if (user and getattr(user, "is_authenticated", False)) else None
+
+            visible_lessons = StudyService.get_visible_lessons(user)
+            vis_ids = {ls.id for ls in visible_lessons}
+            if lesson_id and lesson_id not in vis_ids:
+                return {"words": [], "sentences": [], "dialogues": [], "sections": []}
+
+            words = StudyService.get_visible_words(uid, lesson_id=lesson_id, scope=scope, include_hidden=is_adm)
+            pmap = StudyService.get_user_progress_map(uid)
+            known_tokens = sorted({w.hanzi.strip() for w in words if w.hanzi and len(w.hanzi.strip()) >= 1}, key=len, reverse=True)
+
+            def _chunk_sentence(sentence: str) -> list[str]:
+                clean = (sentence or "").strip().rstrip("。！？.!?")
+                tokens: list[str] = []
+                i = 0
+                n = len(clean)
+                while i < n:
+                    ch = clean[i]
+                    if ch in "，、；：,;: ":
+                        i += 1
+                        continue
+                    matched = None
+                    for kw in known_tokens:
+                        if len(kw) >= 2 and clean.startswith(kw, i):
+                            matched = kw
+                            break
+                    if matched:
+                        tokens.append(matched)
+                        i += len(matched)
+                    else:
+                        step = 2 if (i + 2 <= n and clean[i + 1] not in "，、；：,;: ") else 1
+                        tokens.append(clean[i : i + step])
+                        i += step
+                return tokens
+
+            word_items = []
+            sentence_items = []
+            seen_sent: set[str] = set()
+
+            for w in words:
+                lnum = w.lesson.lesson_number if w.lesson else 0
+                bm = bool(pmap[w.id].is_bookmarked) if w.id in pmap else False
+                word_items.append(
+                    {
+                        "word_id": w.id,
+                        "lesson_id": w.lesson_id,
+                        "lesson_number": lnum,
+                        "text_zh": w.hanzi,
+                        "pinyin": w.pinyin,
+                        "meaning_vi": w.meaning_vi,
+                        "pos": w.pos,
+                        "example_zh": w.example_zh or "",
+                        "example_vi": w.example_vi or "",
+                        "is_bookmarked": bm,
+                        "chunks": list(w.hanzi),
+                    }
+                )
+                ex = (w.example_zh or "").strip()
+                if ex and len(ex) >= 3 and ex not in seen_sent:
+                    seen_sent.add(ex)
+                    sentence_items.append(
+                        {
+                            "word_id": w.id,
+                            "lesson_id": w.lesson_id,
+                            "lesson_number": lnum,
+                            "text_zh": ex,
+                            "pinyin": w.example_pinyin or w.pinyin,
+                            "meaning_vi": w.example_vi or w.meaning_vi,
+                            "is_bookmarked": bm,
+                            "chunks": _chunk_sentence(ex),
+                        }
+                    )
+
+            # Lay hoi thoai bai khoa tu cac bai hop le
+            dl_q = DialogueLine.query
+            if lesson_id:
+                dl_q = dl_q.filter_by(lesson_id=lesson_id)
+            elif vis_ids:
+                dl_q = dl_q.filter(DialogueLine.lesson_id.in_(list(vis_ids)))
+            else:
+                dl_q = dl_q.filter(False)
+
+            raw_dl = dl_q.order_by(DialogueLine.lesson_id.asc(), DialogueLine.id.asc()).all()
+            dialogue_items = []
+            sections_map: dict[tuple[int, str], dict] = {}
+            for d in raw_dl:
+                lnum = d.lesson.lesson_number if d.lesson else 0
+                sec_title = (d.section_title or "Bài khóa 1").strip()
+                item = {
+                    "word_id": 0,
+                    "lesson_id": d.lesson_id,
+                    "lesson_number": lnum,
+                    "section_title": sec_title,
+                    "context_note": d.context_note or "",
+                    "speaker": d.speaker or "",
+                    "text_zh": d.line_zh,
+                    "pinyin": d.line_pinyin or "",
+                    "meaning_vi": d.line_vi or "",
+                    "is_bookmarked": False,
+                    "chunks": _chunk_sentence(d.line_zh),
+                }
+                dialogue_items.append(item)
+                key = (d.lesson_id, sec_title)
+                if key not in sections_map:
+                    sections_map[key] = {
+                        "lesson_number": lnum,
+                        "title": f"Bài {lnum} • {sec_title}",
+                        "context": d.context_note or "",
+                        "lines": [],
+                    }
+                sections_map[key]["lines"].append(item)
+
+            return {
+                "words": word_items,
+                "sentences": sentence_items,
+                "dialogues": dialogue_items,
+                "sections": list(sections_map.values()),
+            }
 
     @staticmethod
     def build_mock_exam(user: User | None, lesson_id: int | None = None, count: int = 12) -> list[dict]:
@@ -786,8 +907,8 @@ class StudyService:
             prog.next_review_at = now + timedelta(days=prog.interval_days)
             prog.status = "mastered" if prog.mastery_level >= 2 or (clean_score >= 90 and prog.practice_count >= 2) else "learning"
 
-        coins_delta = 1 if quality == 1 else (5 if mode == "write" else (4 if mode == "game" else 3))
-        xp_delta = 4 if quality == 1 else (15 if mode == "write" else (12 if mode == "game" else 10))
+        coins_delta = 1 if quality == 1 else (5 if mode in ("write", "dictation") else (4 if mode in ("game", "listen") else 3))
+        xp_delta = 4 if quality == 1 else (15 if mode in ("write", "dictation") else (12 if mode in ("game", "listen") else 10))
         user.coins = (user.coins or 0) + coins_delta
         user.xp = (user.xp or 0) + xp_delta
         user.touch_streak()
@@ -798,7 +919,7 @@ class StudyService:
             act = DailyActivity(user_id=user.id, study_date=today)
             db.session.add(act)
         act.words_practiced = (act.words_practiced or 0) + 1
-        if mode == "write":
+        if mode in ("write", "dictation"):
             act.writing_sessions = (act.writing_sessions or 0) + 1
         if quality >= 3:
             act.correct_answers = (act.correct_answers or 0) + 1

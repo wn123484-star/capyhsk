@@ -120,17 +120,22 @@ def user_detail(user_id: int):
 @login_required
 @admin_required
 def backup_database():
-    uri = current_app.config.get("SQLALCHEMY_DATABASE_URI", "")
-    if not uri.startswith("sqlite:///"):
+    if db.engine.dialect.name != "sqlite":
         flash("Tính năng tải tệp .db chỉ áp dụng khi chạy SQLite.", "warning")
         return redirect(url_for("admin.dashboard"))
 
-    src_path = Path(uri.replace("sqlite:///", "", 1))
+    db_file = db.engine.url.database
+    if not db_file or db_file == ":memory:":
+        flash("Không tìm thấy tệp cơ sở dữ liệu SQLite.", "danger")
+        return redirect(url_for("admin.dashboard"))
+
+    src_path = Path(db_file)
     if not src_path.exists():
         flash("Không tìm thấy tệp cơ sở dữ liệu SQLite.", "danger")
         return redirect(url_for("admin.dashboard"))
 
-    backups_dir = Path(current_app.root_path).parent / "backups"
+    custom_dir = current_app.config.get("BACKUP_DIR")
+    backups_dir = Path(custom_dir) if custom_dir else (Path(current_app.root_path).parent / "backups")
     backups_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     dest_path = backups_dir / f"capyhsk_backup_{stamp}.db"

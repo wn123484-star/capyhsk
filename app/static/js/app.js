@@ -179,12 +179,21 @@ function _fallbackBrowserSpeak(text, rate, onDone) {
     window.speechSynthesis.speak(utter);
 }
 
-function speakChineseAsync(text) {
+function preloadChineseAudio(text) {
+    const clean = (text || "").trim();
+    if (!clean) return;
+    const url = `/api/tts?text=${encodeURIComponent(clean.slice(0, 200))}`;
+    const a = new Audio();
+    a.preload = "auto";
+    a.src = url;
+}
+
+function speakChineseAsync(text, customRate) {
     return new Promise((resolve) => {
         const clean = (text || "").trim();
         if (!clean) { resolve(); return; }
         stopChineseAudio();
-        const rate = parseFloat(document.body.getAttribute("data-speech-rate") || "0.9");
+        const rate = customRate !== undefined ? parseFloat(customRate) : parseFloat(document.body.getAttribute("data-speech-rate") || "0.9");
         const url = `/api/tts?text=${encodeURIComponent(clean.slice(0, 200))}`;
 
         const audio = new Audio(url);

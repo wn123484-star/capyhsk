@@ -1,0 +1,393 @@
+{% extends "base.html" %}
+{% block title %}Phòng Luyện Nghe Google TTS • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="compact-focus-header">
+    <div>
+        <h1><i class="bi bi-headphones text-blue"></i> Phòng Luyện Nghe Tiếng Trung</h1>
+        <p class="muted-text hide-sm">Nghe thụ động rảnh tay, nghe phản xạ 4 đáp án và luyện nghe bài khóa hội thoại.</p>
+    </div>
+    <form method="GET" action="{{ url_for('practice.listen_studio') }}" class="inline-select-form">
+        <select name="lesson_id" onchange="this.form.submit()">
+            <option value="">Tất cả bài học</option>
+            {% for ls in lessons_all %}
+            <option value="{{ ls.id }}" {% if selected_lesson == ls.id %}selected{% endif %}>Bài {{ ls.lesson_number }}: {{ ls.title_vi }}</option>
+            {% endfor %}
+        </select>
+        <select name="scope" onchange="this.form.submit()">
+            <option value="all" {% if scope == 'all' %}selected{% endif %}>Tất cả</option>
+            <option value="unmastered" {% if scope == 'unmastered' %}selected{% endif %}>Chưa thuộc trước</option>
+            <option value="due" {% if scope == 'due' %}selected{% endif %}>Cần ôn SRS</option>
+            <option value="bookmarked" {% if scope == 'bookmarked' %}selected{% endif %}>⭐ Từ khó</option>
+        </select>
+    </form>
+</div>
+
+<!-- CHUYEN 3 CHE DO NGHE -->
+<div class="mode-pill-tabs" id="listenModeTabs">
+    <button type="button" class="l-tab {% if initial_tab != 'quiz' and initial_tab != 'dialogue' %}active{% endif %}" onclick="switchListenTab('radio', this)">
+        <i class="bi bi-broadcast-pin"></i> Đài nghe rảnh tay
+    </button>
+    <button type="button" class="l-tab {% if initial_tab == 'quiz' %}active{% endif %}" onclick="switchListenTab('quiz', this)">
+        <i class="bi bi-ear-fill"></i> Nghe phản xạ
+    </button>
+    <button type="button" class="l-tab {% if initial_tab == 'dialogue' %}active{% endif %}" onclick="switchListenTab('dialogue', this)">
+        <i class="bi bi-chat-quote-fill"></i> Nghe Bài khóa
+    </button>
+</div>
+
+<!-- CHE DO 1: DAI NGHE THU DONG / SHADOWING -->
+<section class="listen-pane {% if initial_tab != 'quiz' and initial_tab != 'dialogue' %}active{% endif %}" id="paneRadio">
+    <div class="studio-card portrait-focus-card">
+        <div class="radio-settings-row">
+            <select id="radioSourceSel" onchange="rebuildRadioQueue()">
+                <option value="sentences">Nguồn: Câu ví dụ (Khuyên dùng)</option>
+                <option value="words">Nguồn: Từ vựng</option>
+                <option value="dialogues">Nguồn: Bài khóa hội thoại</option>
+            </select>
+            <select id="radioRepeatSel" title="Số lần lặp mỗi câu">
+                <option value="1">Lặp: 1x</option>
+                <option value="2" selected>Lặp: 2x</option>
+                <option value="3">Lặp: 3x</option>
+            </select>
+            <select id="radioGapSel" title="Nghỉ giữa câu để nhẩm theo">
+                <option value="1200">Nghỉ: 1.2s</option>
+                <option value="2500" selected>Nghỉ: 2.5s (Nhẩm theo)</option>
+                <option value="4500">Nghỉ: 4.5s</option>
+            </select>
+            <button type="button" class="mini-pill active" id="radioBlindBtn" onclick="toggleRadioBlind()">
+                <i class="bi bi-eye-slash"></i> Mù chữ
+            </button>
+        </div>
+
+        <div class="audio-stage-box">
+            <div class="counter-pill" id="radioCounter">0 / 0</div>
+            <button type="button" class="big-audio-orb" id="radioPlayOrb" onclick="toggleRadioPlay()" aria-label="Phát / Tạm dừng">
+                <i class="bi bi-play-fill" id="radioOrbIcon"></i>
+            </button>
+            <div class="radio-caption-box" id="radioCaptionBox" onclick="peekRadioText()">
+                <div class="radio-zh manage-zh" id="radioZh">Nhấn nút phát để bắt đầu luyện nghe</div>
+                <div class="radio-py" id="radioPy"></div>
+                <div class="radio-vi" id="radioVi"></div>
+                <small class="muted-small" id="radioPeekHint" style="display:none;">Chạm vào khung này để hé lộ chữ Hán &amp; nghĩa</small>
+            </div>
+        </div>
+
+        <div class="thumb-control-bar">
+            <button type="button" class="thumb-btn" onclick="radioStep(-1)" title="Câu trước"><i class="bi bi-skip-backward-fill"></i></button>
+            <button type="button" class="thumb-btn" onclick="radioPlayCurrent(0.75)" title="Nghe chậm 0.75x"><span>0.75x</span></button>
+            <button type="button" class="thumb-btn thumb-btn-primary" id="radioPlayMainBtn" onclick="toggleRadioPlay()">
+                <i class="bi bi-play-fill"></i> <span>Phát tự động</span>
+            </button>
+            <button type="button" class="thumb-btn" onclick="radioStep(1)" title="Câu tiếp"><i class="bi bi-skip-forward-fill"></i></button>
+            <a href="{{ url_for('practice.dictation_studio', lesson_id=selected_lesson) }}" class="thumb-btn" title="Chuyển sang Nghe chép">
+                <i class="bi bi-pencil-square"></i>
+            </a>
+        </div>
+    </div>
+</section>
+
+<!-- CHE DO 2: NGHE PHAN XA 4 DAP AN -->
+<section class="listen-pane {% if initial_tab == 'quiz' %}active{% endif %}" id="paneQuiz">
+    <div class="studio-card portrait-focus-card" id="listenQuizCard"></div>
+</section>
+
+<!-- CHE DO 3: NGHE BAI KHOA AN PHU DE -->
+<section class="listen-pane {% if initial_tab == 'dialogue' %}active{% endif %}" id="paneDialogue">
+    <div id="listenDialogueWrap"></div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const LISTEN_PACK = {{ pack_json | tojson }};
+let radioQueue = [];
+let radioIdx = 0;
+let radioPlaying = false;
+let radioBlind = true;
+let radioPeeking = false;
+let radioRunToken = 0;
+
+function switchListenTab(tab, btn) {
+    stopRadio();
+    document.querySelectorAll("#listenModeTabs .l-tab").forEach(b => b.classList.remove("active"));
+    if (btn) btn.classList.add("active");
+    document.querySelectorAll(".listen-pane").forEach(p => p.classList.remove("active"));
+    const map = { radio: "paneRadio", quiz: "paneQuiz", dialogue: "paneDialogue" };
+    const pane = document.getElementById(map[tab] || "paneRadio");
+    if (pane) pane.classList.add("active");
+    if (tab === "quiz") startListenQuiz();
+    if (tab === "dialogue") renderListenDialogues();
+}
+
+function rebuildRadioQueue() {
+    stopRadio();
+    const src = document.getElementById("radioSourceSel").value;
+    radioQueue = (LISTEN_PACK[src] || []).slice();
+    if (!radioQueue.length && LISTEN_PACK.words.length) {
+        radioQueue = LISTEN_PACK.words.slice();
+    }
+    radioIdx = 0;
+    radioPeeking = false;
+    renderRadioCard();
+}
+
+function toggleRadioBlind() {
+    radioBlind = !radioBlind;
+    radioPeeking = false;
+    const btn = document.getElementById("radioBlindBtn");
+    btn.classList.toggle("active", radioBlind);
+    btn.innerHTML = radioBlind ? '<i class="bi bi-eye-slash"></i> Mù chữ' : '<i class="bi bi-eye"></i> Hiện chữ';
+    renderRadioCard();
+}
+
+function peekRadioText() {
+    if (!radioBlind || !radioQueue.length) return;
+    radioPeeking = !radioPeeking;
+    renderRadioCard();
+}
+
+function renderRadioCard() {
+    const cnt = document.getElementById("radioCounter");
+    const zh = document.getElementById("radioZh");
+    const py = document.getElementById("radioPy");
+    const vi = document.getElementById("radioVi");
+    const hint = document.getElementById("radioPeekHint");
+    const box = document.getElementById("radioCaptionBox");
+
+    if (!radioQueue.length) {
+        cnt.textContent = "0 / 0";
+        zh.textContent = "Chưa có dữ liệu âm thanh trong bộ lọc này.";
+        py.textContent = "";
+        vi.textContent = "";
+        hint.style.display = "none";
+        return;
+    }
+
+    const item = radioQueue[radioIdx];
+    cnt.textContent = `Bài ${item.lesson_number || "-"} • Câu ${radioIdx + 1} / ${radioQueue.length}`;
+    const masked = radioBlind && !radioPeeking;
+    box.classList.toggle("caption-masked", masked);
+    zh.textContent = item.text_zh || "";
+    py.textContent = item.pinyin || "";
+    vi.textContent = item.meaning_vi || "";
+    hint.style.display = masked ? "block" : "none";
+
+    // Tai truoc am thanh cau ke tiep de 4G khong bi khung
+    const nextItem = radioQueue[(radioIdx + 1) % radioQueue.length];
+    if (nextItem && nextItem.text_zh) preloadChineseAudio(nextItem.text_zh);
+
+    if ("mediaSession" in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+            title: masked ? `CapyHSK • Câu ${radioIdx + 1}` : item.text_zh,
+            artist: `Bài ${item.lesson_number || ""} • Luyện nghe HSK 3`
+        });
+    }
+}
+
+function syncRadioButtons() {
+    const orb = document.getElementById("radioPlayOrb");
+    const ic = document.getElementById("radioOrbIcon");
+    const mainBtn = document.getElementById("radioPlayMainBtn");
+    if (orb) orb.classList.toggle("is-playing", radioPlaying);
+    if (ic) ic.className = radioPlaying ? "bi bi-pause-fill" : "bi bi-play-fill";
+    if (mainBtn) mainBtn.innerHTML = radioPlaying ? '<i class="bi bi-pause-fill"></i> <span>Tạm dừng</span>' : '<i class="bi bi-play-fill"></i> <span>Phát tự động</span>';
+}
+
+function stopRadio() {
+    radioPlaying = false;
+    radioRunToken += 1;
+    stopChineseAudio();
+    syncRadioButtons();
+}
+
+async function radioPlayCurrent(customRate) {
+    if (!radioQueue.length) return;
+    const item = radioQueue[radioIdx];
+    await speakChineseAsync(item.text_zh, customRate);
+}
+
+function radioStep(delta) {
+    if (!radioQueue.length) return;
+    const wasPlaying = radioPlaying;
+    stopRadio();
+    radioIdx = (radioIdx + delta + radioQueue.length) % radioQueue.length;
+    radioPeeking = false;
+    renderRadioCard();
+    if (wasPlaying) toggleRadioPlay();
+    else radioPlayCurrent();
+}
+
+async function toggleRadioPlay() {
+    if (!radioQueue.length) return;
+    if (radioPlaying) {
+        stopRadio();
+        return;
+    }
+    radioPlaying = true;
+    const myToken = ++radioRunToken;
+    syncRadioButtons();
+
+    while (radioPlaying && myToken === radioRunToken) {
+        const item = radioQueue[radioIdx];
+        renderRadioCard();
+        const repeats = parseInt(document.getElementById("radioRepeatSel").value || "2", 10);
+        const gapMs = parseInt(document.getElementById("radioGapSel").value || "2500", 10);
+
+        for (let r = 0; r < repeats; r++) {
+            if (!radioPlaying || myToken !== radioRunToken) return;
+            await speakChineseAsync(item.text_zh);
+            if (!radioPlaying || myToken !== radioRunToken) return;
+            await new Promise(res => setTimeout(res, r < repeats - 1 ? 800 : gapMs));
+        }
+
+        if (!radioPlaying || myToken !== radioRunToken) return;
+        radioIdx = (radioIdx + 1) % radioQueue.length;
+        radioPeeking = false;
+    }
+}
+
+if ("mediaSession" in navigator) {
+    try {
+        navigator.mediaSession.setActionHandler("play", () => { if (!radioPlaying) toggleRadioPlay(); });
+        navigator.mediaSession.setActionHandler("pause", () => stopRadio());
+        navigator.mediaSession.setActionHandler("nexttrack", () => radioStep(1));
+        navigator.mediaSession.setActionHandler("previoustrack", () => radioStep(-1));
+    } catch (_) {}
+}
+
+// --- CHE DO 2: NGHE PHAN XA 4 DAP AN ---
+let lqPool = [];
+let lqScore = 0;
+let lqTotal = 0;
+let lqCur = null;
+
+function startListenQuiz() {
+    lqPool = LISTEN_PACK.words.length >= 4 ? LISTEN_PACK.words : [];
+    const card = document.getElementById("listenQuizCard");
+    if (!lqPool.length) {
+        card.innerHTML = `<div class="empty-state-hero" style="margin:0;"><div class="empty-visual"><i class="bi bi-ear"></i></div><h3>Cần tối thiểu 4 từ vựng để mở Nghe phản xạ</h3></div>`;
+        return;
+    }
+    lqScore = 0;
+    lqTotal = 0;
+    nextListenQuestion();
+}
+
+function nextListenQuestion() {
+    const shuffled = [...lqPool].sort(() => Math.random() - 0.5);
+    lqCur = shuffled[0];
+    const choices = shuffled.slice(0, 4).sort(() => Math.random() - 0.5);
+    const audioText = lqCur.example_zh || lqCur.text_zh;
+
+    const card = document.getElementById("listenQuizCard");
+    card.innerHTML = `
+        <div class="word-progress-head" style="margin-bottom:12px;">
+            <span class="lesson-num-chip">Bài ${lqCur.lesson_number}</span>
+            <span class="counter-pill">Đúng: ${lqScore} / ${lqTotal}</span>
+        </div>
+        <div class="audio-stage-box" style="padding:10px 0 16px;">
+            <button type="button" class="big-audio-orb" onclick='speakChinese(${JSON.stringify(audioText)})' title="Nghe lại"><i class="bi bi-volume-up-fill"></i></button>
+            <div style="display:flex; gap:8px; margin-top:10px;">
+                <button type="button" class="btn-outline-sm" onclick='speakChineseAsync(${JSON.stringify(audioText)}, 0.75)'>🐢 Nghe chậm 0.75x</button>
+                <button type="button" class="btn-outline-sm" onclick='speakChinese(${JSON.stringify(lqCur.text_zh)})'>🔊 Nghe riêng từ</button>
+            </div>
+        </div>
+        <div class="game-options" id="lqOpts"></div>
+        <div id="lqRevealBox" style="margin-top:12px;"></div>
+    `;
+
+    const optsBox = document.getElementById("lqOpts");
+    choices.forEach(item => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "game-opt-btn";
+        b.textContent = item.meaning_vi;
+        b.onclick = () => {
+            optsBox.querySelectorAll("button").forEach(x => x.disabled = true);
+            lqTotal += 1;
+            const ok = item.word_id === lqCur.word_id;
+            if (ok) {
+                b.classList.add("correct");
+                lqScore += 1;
+                playTone("complete");
+                recordPracticeProgress(lqCur.word_id, "listen", 100, 3);
+            } else {
+                b.classList.add("wrong");
+                playTone("wrong");
+                recordPracticeProgress(lqCur.word_id, "listen", 40, 1);
+            }
+            document.getElementById("lqRevealBox").innerHTML = `
+                <div class="sentence-hint-box" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <div>
+                        <strong class="manage-zh" style="font-size:1.25rem;">${lqCur.text_zh}</strong>
+                        <span style="color:var(--orange); font-weight:700; margin-left:6px;">${lqCur.pinyin}</span> — <strong>${lqCur.meaning_vi}</strong>
+                        ${lqCur.example_zh ? `<div class="muted-small manage-zh" style="margin-top:4px;">${lqCur.example_zh}</div>` : ""}
+                    </div>
+                    <button type="button" class="btn-primary-sm" onclick="nextListenQuestion()">Câu tiếp →</button>
+                </div>
+            `;
+        };
+        optsBox.appendChild(b);
+    });
+
+    speakChinese(audioText);
+}
+
+// --- CHE DO 3: NGHE BAI KHOA AN PHU DE ---
+function renderListenDialogues() {
+    const wrap = document.getElementById("listenDialogueWrap");
+    const secs = LISTEN_PACK.sections || [];
+    if (!secs.length) {
+        wrap.innerHTML = `<div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-chat-quote"></i></div><h3>Chưa có bài khóa hội thoại trong bộ lọc này</h3></div>`;
+        return;
+    }
+    wrap.innerHTML = secs.map((sec, sIdx) => `
+        <section class="dialogue-scene-card" style="margin-bottom:16px;" id="lScene-${sIdx}">
+            <div class="scene-head">
+                <div>
+                    <span class="lesson-num-chip">${sec.title}</span>
+                    ${sec.context ? `<span class="cat-mini-tag" style="margin-left:6px;">${sec.context}</span>` : ""}
+                </div>
+                <div class="scene-tools">
+                    <button type="button" class="btn-primary-sm" onclick="playListenScene(${sIdx})"><i class="bi bi-play-circle-fill"></i> Nghe cả đoạn</button>
+                    <button type="button" class="btn-outline-sm" onclick="stopChineseAudio()"><i class="bi bi-stop-circle"></i> Dừng</button>
+                </div>
+            </div>
+            <div class="dialogue-list">
+                ${sec.lines.map((ln, lIdx) => `
+                    <div class="dialogue-row-card listen-blind-line" id="lLine-${sIdx}-${lIdx}">
+                        <button type="button" class="icon-circle-btn" onclick='speakChinese(${JSON.stringify(ln.text_zh)})' title="Nghe câu này"><i class="bi bi-volume-up-fill"></i></button>
+                        <div class="dialogue-body" onclick="this.parentElement.classList.toggle('revealed')" style="cursor:pointer;">
+                            <div class="muted-small"><strong>${ln.speaker || ("Câu " + (lIdx + 1))}</strong> • Chạm để hé lộ phụ đề</div>
+                            <div class="dialogue-zh manage-zh blind-reveal-target">${ln.text_zh}</div>
+                            <div class="dialogue-py blind-reveal-target">${ln.pinyin}</div>
+                            <div class="dialogue-vi blind-reveal-target">${ln.meaning_vi}</div>
+                        </div>
+                    </div>
+                `).join("")}
+            </div>
+        </section>
+    `).join("");
+}
+
+async function playListenScene(sIdx) {
+    const sec = (LISTEN_PACK.sections || [])[sIdx];
+    if (!sec) return;
+    stopRadio();
+    const myToken = ++radioRunToken;
+    for (let i = 0; i < sec.lines.length; i++) {
+        if (myToken !== radioRunToken) break;
+        const row = document.getElementById(`lLine-${sIdx}-${i}`);
+        if (row) { row.classList.add("speaking-now"); row.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+        await speakChineseAsync(sec.lines[i].text_zh);
+        if (row) row.classList.remove("speaking-now");
+        await new Promise(r => setTimeout(r, 600));
+    }
+}
+
+rebuildRadioQueue();
+if ({{ initial_tab | tojson }} === "quiz") startListenQuiz();
+if ({{ initial_tab | tojson }} === "dialogue") renderListenDialogues();
+</script>
+{% endblock %}

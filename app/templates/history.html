@@ -77,9 +77,10 @@
         </div>
         <div class="scope-tabs" style="margin-bottom:0;">
             <a href="{{ url_for('main.history', year=cal.year, month=cal.month) }}" class="scope-tab {% if not mode_filter and not only_wrong %}active{% endif %}">Tất cả</a>
-            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='write') }}" class="scope-tab {% if mode_filter == 'write' %}active{% endif %}">Viết nét / Câu</a>
+            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='listen') }}" class="scope-tab {% if mode_filter == 'listen' %}active{% endif %}">Luyện nghe</a>
+            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='dictation') }}" class="scope-tab {% if mode_filter == 'dictation' %}active{% endif %}">Nghe chép</a>
+            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='write') }}" class="scope-tab {% if mode_filter == 'write' %}active{% endif %}">Viết nét</a>
             <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='flashcard') }}" class="scope-tab {% if mode_filter == 'flashcard' %}active{% endif %}">Flashcard</a>
-            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='game') }}" class="scope-tab {% if mode_filter == 'game' %}active{% endif %}">Phản xạ</a>
             <a href="{{ url_for('main.history', year=cal.year, month=cal.month, only_wrong='1') }}" class="scope-tab {% if only_wrong %}active{% endif %}">Chỉ xem câu sai</a>
         </div>
     </div>

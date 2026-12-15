@@ -157,7 +157,7 @@ def history():
     cal_data = StudyService.get_monthly_calendar(current_user, year, month)
 
     log_q = PracticeLog.query.filter_by(user_id=current_user.id)
-    if mode_filter in ("write", "flashcard", "game", "exam", "checkin"):
+    if mode_filter in ("listen", "dictation", "write", "flashcard", "game", "exam", "checkin"):
         log_q = log_q.filter_by(mode=mode_filter)
     if only_wrong:
         log_q = log_q.filter(PracticeLog.is_correct.is_(False))

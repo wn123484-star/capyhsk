@@ -9,7 +9,8 @@ ALLOWED_EXTS = IMAGE_EXTS | DOC_EXTS
 
 
 def _private_upload_root() -> Path:
-    root = Path(current_app.root_path).parent / "instance" / "private_uploads"
+    custom = current_app.config.get("PRIVATE_UPLOAD_ROOT")
+    root = Path(custom) if custom else (Path(current_app.root_path).parent / "instance" / "private_uploads")
     root.mkdir(parents=True, exist_ok=True)
     return root
 
@@ -47,15 +48,15 @@ def resolve_uploaded_file(stored_path: str | None) -> Path | None:
     if not stored_path:
         return None
     if stored_path.startswith("private:"):
-        rel = stored_path.split("private:", 1)[1].lstrip("/")
+        rel = stored_path.split("private:", 1)[1].lstrip("/\\")
         base = _private_upload_root().resolve()
         candidate = (base / rel).resolve()
-        if str(candidate).startswith(str(base)) and candidate.exists():
+        if candidate.is_relative_to(base) and candidate.is_file():
             return candidate
         return None
     base = Path(current_app.static_folder).resolve()
-    candidate = (base / stored_path.lstrip("/")).resolve()
-    if str(candidate).startswith(str(base)) and candidate.exists():
+    candidate = (base / stored_path.lstrip("/\\")).resolve()
+    if candidate.is_relative_to(base) and candidate.is_file():
         return candidate
     return None
 

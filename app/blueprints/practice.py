@@ -89,6 +89,40 @@ def write_studio():
         scope=scope,
         initial_word_id=word_id,
     )
+    @practice_bp.route("/practice/listen")
+    def listen_studio():
+        lesson_id = request.args.get("lesson_id", type=int)
+        scope = request.args.get("scope", "all")
+        tab = request.args.get("tab", "radio")
+        user = current_user if current_user.is_authenticated else None
+        lessons_all = StudyService.get_visible_lessons(user)
+        pack = StudyService.build_listening_pack(user, lesson_id=lesson_id, scope=scope)
+        return render_template(
+            "listen_studio.html",
+            pack_json=pack,
+            lessons_all=lessons_all,
+            selected_lesson=lesson_id,
+            scope=scope,
+            initial_tab=tab,
+        )
+
+
+    @practice_bp.route("/practice/dictation")
+    def dictation_studio():
+        lesson_id = request.args.get("lesson_id", type=int)
+        scope = request.args.get("scope", "all")
+        level = request.args.get("level", "sentences")
+        user = current_user if current_user.is_authenticated else None
+        lessons_all = StudyService.get_visible_lessons(user)
+        pack = StudyService.build_listening_pack(user, lesson_id=lesson_id, scope=scope)
+        return render_template(
+            "dictation_studio.html",
+            pack_json=pack,
+            lessons_all=lessons_all,
+            selected_lesson=lesson_id,
+            scope=scope,
+            initial_level=level,
+        )
 
 
 @practice_bp.route("/practice/sentences")

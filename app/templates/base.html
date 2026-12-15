@@ -6,7 +6,7 @@
     <meta name="csrf-token" content="{{ csrf_token }}">
     <meta name="theme-color" content="#10b981">
     <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
-    <title>{% block title %}{{ app_name }} • Luyện Viết &amp; Học Từ Vựng{% endblock %}</title>
+    <title>{% block title %}{{ app_name }} • Luyện Nghe Chép &amp; Viết HSK 3{% endblock %}</title>
     {% if favicon_file %}
     <link rel="icon" type="{{ favicon_mime }}" href="{{ url_for('static', filename=favicon_file) }}">
     <link rel="apple-touch-icon" href="{{ url_for('static', filename=favicon_file) }}">
@@ -43,7 +43,6 @@
                 <span class="brand-text">{{ app_name }}</span>
             </a>
 
-            <!-- THANH DIEU KHIEN GOOGLE TTS & CO CHU (DESKTOP) -->
             <div class="speech-quick-bar hide-sm" title="Giọng đọc Google TTS & cỡ chữ Hán">
                 <button type="button" class="speech-toggle-pill" id="globalAutoSpeakBtn" onclick="toggleAutoSpeak()">
                     <i class="bi bi-volume-up-fill"></i>
@@ -59,14 +58,12 @@
         </div>
 
         <div class="topbar-right">
-            <!-- TIM KIEM NHANH CTRL+K -->
-            <button type="button" class="quick-search-trigger" onclick="openQuickSearch()" title="Tìm nhanh bài học, từ vựng, ngữ pháp (Ctrl+K)">
+            <button type="button" class="quick-search-trigger" onclick="openQuickSearch()" title="Tìm nhanh (Ctrl+K)">
                 <i class="bi bi-search"></i>
                 <span class="hide-sm">Tìm nhanh</span>
                 <kbd class="hide-sm">Ctrl K</kbd>
             </button>
 
-            <!-- NUT CAI DAT GIONG DOC TREN DIEN THOAI -->
             <button type="button" class="notif-bell-btn show-sm-only" onclick="openModal('mobileAudioModal')" title="Cài đặt giọng đọc & cỡ chữ">
                 <i class="bi bi-volume-up-fill"></i>
             </button>
@@ -116,8 +113,8 @@
             </div>
             {% endif %}
 
-            <div class="streak-pill" title="Chuỗi ngày học liên tục"><i class="bi bi-fire"></i><strong id="globalStreak">{{ current_user.active_streak if current_user.is_authenticated else 0 }}</strong></div>
-            <a href="{{ url_for('practice.write_studio', scope='unmastered') }}" class="cta-gold-btn"><i class="bi bi-vector-pen"></i><span>LUYỆN VIẾT</span></a>
+            <div class="streak-pill" title="Chuỗi ngày học"><i class="bi bi-fire"></i><strong id="globalStreak">{{ current_user.active_streak if current_user.is_authenticated else 0 }}</strong></div>
+            <a href="{{ url_for('practice.dictation_studio') }}" class="cta-gold-btn"><i class="bi bi-earbuds"></i><span>NGHE CHÉP</span></a>
             {% if current_user.is_authenticated %}
                 <a href="{{ url_for('auth.logout') }}" class="ghost-btn hide-sm"><i class="bi bi-box-arrow-right"></i> Đăng xuất</a>
             {% else %}
@@ -134,17 +131,27 @@
                 <a href="{{ url_for('main.index') }}" class="nav-item {% if request.endpoint == 'main.index' %}active{% endif %}">
                     <span class="nav-ic-box ic-blue"><i class="bi bi-house-door-fill"></i></span><span class="nav-label">Trang chủ</span>
                 </a>
+
+                <!-- 2 TINH NANG HIGHLIGHT HANG DAU: LUYEN NGHE & NGHE CHEP -->
+                <a href="{{ url_for('practice.listen_studio') }}" class="nav-item nav-spotlight {% if request.endpoint == 'practice.listen_studio' %}active{% endif %}">
+                    <span class="nav-ic-box ic-blue"><i class="bi bi-headphones"></i></span>
+                    <span class="nav-label">Luyện nghe</span>
+                    <span class="hot-mini-badge">HOT</span>
+                </a>
+                <a href="{{ url_for('practice.dictation_studio') }}" class="nav-item nav-spotlight {% if request.endpoint == 'practice.dictation_studio' %}active{% endif %}">
+                    <span class="nav-ic-box ic-amber"><i class="bi bi-earbuds"></i></span>
+                    <span class="nav-label">Nghe chép</span>
+                    <span class="hot-mini-badge">HOT</span>
+                </a>
+
                 <a href="{{ url_for('main.lessons') }}" class="nav-item {% if request.endpoint in ['main.lessons', 'main.lesson_detail'] %}active{% endif %}">
                     <span class="nav-ic-box ic-purple"><i class="bi bi-grid-fill"></i></span><span class="nav-label">Lộ trình &amp; Bài học</span>
                 </a>
                 <a href="{{ url_for('main.vocabulary') }}" class="nav-item {% if request.endpoint == 'main.vocabulary' %}active{% endif %}">
                     <span class="nav-ic-box ic-green"><i class="bi bi-journal-bookmark-fill"></i></span><span class="nav-label">Kho từ vựng</span>
                 </a>
-                <a href="{{ url_for('practice.reflex_game') }}" class="nav-item {% if request.endpoint == 'practice.reflex_game' %}active{% endif %}">
-                    <span class="nav-ic-box ic-amber"><i class="bi bi-lightning-charge-fill"></i></span><span class="nav-label">Game phản xạ</span>
-                </a>
 
-                <div class="nav-group {% if request.endpoint in ['practice.write_studio', 'practice.sentence_practice', 'practice.exam_room', 'practice.exam_review', 'practice.flashcards', 'main.analytics', 'main.history'] %}open{% endif %}" id="navSummaryGroup">
+                <div class="nav-group {% if request.endpoint in ['practice.write_studio', 'practice.sentence_practice', 'practice.exam_room', 'practice.exam_review', 'practice.flashcards', 'practice.reflex_game', 'main.analytics', 'main.history'] %}open{% endif %}" id="navSummaryGroup">
                     <button type="button" class="nav-item nav-dropdown-toggle" onclick="toggleNavGroup('navSummaryGroup')">
                         <span class="nav-ic-box ic-indigo"><i class="bi bi-layers-fill"></i></span><span class="nav-label">Luyện tập &amp; Lịch sử</span><i class="bi bi-chevron-down nav-chevron"></i>
                     </button>
@@ -153,6 +160,7 @@
                         <a href="{{ url_for('practice.sentence_practice') }}" class="nav-subitem {% if request.endpoint == 'practice.sentence_practice' %}active{% endif %}"><i class="bi bi-puzzle-fill"></i> Ghép câu HSK 3</a>
                         <a href="{{ url_for('practice.exam_room') }}" class="nav-subitem {% if request.endpoint in ['practice.exam_room', 'practice.exam_review'] %}active{% endif %}"><i class="bi bi-clipboard2-check-fill"></i> Thi thử HSK 3</a>
                         <a href="{{ url_for('practice.flashcards') }}" class="nav-subitem {% if request.endpoint == 'practice.flashcards' %}active{% endif %}"><i class="bi bi-card-heading"></i> Flashcard 3D SRS</a>
+                        <a href="{{ url_for('practice.reflex_game') }}" class="nav-subitem {% if request.endpoint == 'practice.reflex_game' %}active{% endif %}"><i class="bi bi-lightning-charge-fill"></i> Game phản xạ</a>
                         <a href="{{ url_for('main.history') }}" class="nav-subitem {% if request.endpoint == 'main.history' %}active{% endif %}"><i class="bi bi-calendar3"></i> Lịch sử &amp; Điểm danh</a>
                         <a href="{{ url_for('main.analytics') }}" class="nav-subitem {% if request.endpoint == 'main.analytics' %}active{% endif %}"><i class="bi bi-bar-chart-line-fill"></i> Phân tích &amp; Từ khó</a>
                     </div>
@@ -161,7 +169,6 @@
                 <a href="{{ url_for('main.leaderboard') }}" class="nav-item {% if request.endpoint == 'main.leaderboard' %}active{% endif %}">
                     <span class="nav-ic-box ic-coral"><i class="bi bi-trophy-fill"></i></span><span class="nav-label">Xếp hạng</span>
                 </a>
-
                 <a href="{{ url_for('community.feedback_page') }}" class="nav-item {% if request.endpoint == 'community.feedback_page' %}active{% endif %}">
                     <span class="nav-ic-box ic-blue"><i class="bi bi-chat-square-text-fill"></i></span><span class="nav-label">Gửi phản hồi</span>
                 </a>
@@ -272,11 +279,12 @@
         </div>
     </div>
 
+    <!-- THANH DIEU HUONG DAY MAN HINH DOC: UU TIEN NGHE & NGHE CHEP -->
     <nav class="mobile-bottom-nav">
         <a href="{{ url_for('main.index') }}" class="{% if request.endpoint == 'main.index' %}active{% endif %}"><i class="bi bi-house-door-fill"></i><small>Trang chủ</small></a>
+        <a href="{{ url_for('practice.listen_studio') }}" class="{% if request.endpoint == 'practice.listen_studio' %}active{% endif %}"><i class="bi bi-headphones"></i><small>Luyện nghe</small></a>
+        <a href="{{ url_for('practice.dictation_studio') }}" class="{% if request.endpoint == 'practice.dictation_studio' %}active{% endif %}"><i class="bi bi-earbuds"></i><small>Nghe chép</small></a>
         <a href="{{ url_for('main.lessons') }}" class="{% if request.endpoint in ['main.lessons', 'main.lesson_detail'] %}active{% endif %}"><i class="bi bi-grid-fill"></i><small>Bài học</small></a>
-        <a href="{{ url_for('practice.write_studio', scope='unmastered') }}" class="{% if request.endpoint == 'practice.write_studio' %}active{% endif %}"><i class="bi bi-vector-pen"></i><small>Viết nét</small></a>
-        <a href="{{ url_for('practice.exam_room') }}" class="{% if request.endpoint in ['practice.exam_room', 'practice.exam_review'] %}active{% endif %}"><i class="bi bi-clipboard2-check-fill"></i><small>Thi thử</small></a>
         <a href="{{ url_for('main.history') }}" class="{% if request.endpoint == 'main.history' %}active{% endif %}"><i class="bi bi-calendar3"></i><small>Lịch sử</small></a>
     </nav>
 

@@ -1,0 +1,408 @@
+{% extends "base.html" %}
+{% block title %}Nghe Chép Chính Tả • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="compact-focus-header">
+    <div>
+        <h1><i class="bi bi-earbuds text-orange"></i> Nghe Chép Chính Tả (Google TTS)</h1>
+        <p class="muted-text hide-sm">Luyện tai kết hợp nhớ mặt chữ — hỗ trợ gõ chữ Hán, gõ Pinyin không dấu hoặc ghép cụm 1 tay trên điện thoại.</p>
+    </div>
+    <form method="GET" action="{{ url_for('practice.dictation_studio') }}" class="inline-select-form">
+        <select name="lesson_id" onchange="this.form.submit()">
+            <option value="">Tất cả bài học</option>
+            {% for ls in lessons_all %}
+            <option value="{{ ls.id }}" {% if selected_lesson == ls.id %}selected{% endif %}>Bài {{ ls.lesson_number }}: {{ ls.title_vi }}</option>
+            {% endfor %}
+        </select>
+        <select name="scope" onchange="this.form.submit()">
+            <option value="all" {% if scope == 'all' %}selected{% endif %}>Tất cả</option>
+            <option value="unmastered" {% if scope == 'unmastered' %}selected{% endif %}>Chưa thuộc trước</option>
+            <option value="due" {% if scope == 'due' %}selected{% endif %}>Cần ôn SRS</option>
+            <option value="bookmarked" {% if scope == 'bookmarked' %}selected{% endif %}>⭐ Từ khó</option>
+        </select>
+    </form>
+</div>
+
+<!-- CHON CAP DO CHEP & KIEU TRA LOI -->
+<div class="dictation-config-bar">
+    <div class="mode-pill-tabs" style="margin-bottom:0;">
+        <button type="button" class="mini-pill {% if initial_level == 'words' %}active{% endif %}" data-lvl="words" onclick="setDictLevel('words', this)">Cấp 1: Từ vựng</button>
+        <button type="button" class="mini-pill {% if initial_level != 'words' and initial_level != 'dialogues' %}active{% endif %}" data-lvl="sentences" onclick="setDictLevel('sentences', this)">Cấp 2: Câu ví dụ</button>
+        <button type="button" class="mini-pill {% if initial_level == 'dialogues' %}active{% endif %}" data-lvl="dialogues" onclick="setDictLevel('dialogues', this)">Cấp 3: Bài khóa</button>
+    </div>
+
+    <div class="mode-pill-tabs" style="margin-bottom:0;">
+        <button type="button" class="mini-pill active" data-inp="hanzi" onclick="setInputMode('hanzi', this)">Gõ Chữ Hán</button>
+        <button type="button" class="mini-pill" data-inp="pinyin" onclick="setInputMode('pinyin', this)">Gõ Pinyin</button>
+        <button type="button" class="mini-pill" data-inp="chunks" onclick="setInputMode('chunks', this)">Ghép 1 tay</button>
+    </div>
+</div>
+
+<div class="session-progress-track">
+    <div class="session-progress-fill" id="dictProgressFill" style="width: 0%"></div>
+</div>
+
+<div class="studio-card portrait-focus-card dictation-card" id="dictationWorkspace">
+    <div class="word-progress-head">
+        <div class="lesson-hero-tags">
+            <span class="lesson-num-chip" id="dictLessonBadge">Bài -</span>
+            <span class="counter-pill" id="dictCounter">0 / 0</span>
+        </div>
+        <button type="button" class="icon-circle-btn bookmark-btn" id="dictBookmarkBtn" title="Ghim vào Từ khó" onclick="bookmarkCurrentDict()">
+            <i class="bi bi-star"></i>
+        </button>
+    </div>
+
+    <!-- VUNG PHAT AM THANH (TU CO GON KHI BAN PHIM DIEN THOAI BAT LEN) -->
+    <div class="dict-audio-hero" id="dictAudioHero">
+        <button type="button" class="big-audio-orb" id="dictPlayBtn" onclick="playDictAudio()" title="Nghe câu hiện tại">
+            <i class="bi bi-volume-up-fill"></i>
+        </button>
+        <div class="dict-audio-mini-btns">
+            <button type="button" class="btn-outline-sm" onclick="playDictAudio(0.75)">🐢 Chậm 0.75x</button>
+            <button type="button" class="btn-outline-sm" id="dictHintBtn" onclick="nextDictHint()">💡 Gợi ý (0/3)</button>
+            <button type="button" class="btn-outline-sm" onclick="revealDictAnswer()">👁 Đáp án</button>
+        </div>
+    </div>
+
+    <!-- GOI Y 3 NAC -->
+    <div class="dict-hints-stack" id="dictHintsStack"></div>
+
+    <!-- KHU VUC TRA LOI: GO HOAC GHEP 1 TAY -->
+    <div id="dictTypeArea">
+        <div class="dictation-row">
+            <input type="text" id="dictAnswerInput" placeholder="Nghe và gõ chữ Hán vào đây..." autocomplete="off" autocapitalize="off" spellcheck="false">
+            <button type="button" class="btn-primary-sm" id="dictCheckBtn" onclick="checkDictAnswer()">Chấm</button>
+        </div>
+    </div>
+
+    <div id="dictChunkArea" style="display:none;">
+        <div class="answer-drop-zone" id="dictDropZone"></div>
+        <div class="chunk-bank" id="dictChunkBank"></div>
+        <div style="display:flex; gap:8px; justify-content:center; margin-top:10px;">
+            <button type="button" class="btn-outline-sm" onclick="clearDictChunks()">Xếp lại</button>
+            <button type="button" class="btn-primary-sm" onclick="checkDictAnswer()">Chấm câu ghép</button>
+        </div>
+    </div>
+
+    <!-- KET QUA DOI CHIEU TUNG KY TU -->
+    <div id="dictResultBox" class="dict-result-box" style="display:none;"></div>
+
+    <!-- THANH DIEU KHIEN NGON CAI -->
+    <div class="thumb-control-bar" style="margin-top:14px;">
+        <button type="button" class="thumb-btn" onclick="stepDict(-1)"><i class="bi bi-arrow-left"></i> <span>Trước</span></button>
+        <button type="button" class="thumb-btn" onclick="playDictAudio()"><i class="bi bi-arrow-clockwise"></i> <span>Nghe lại</span></button>
+        <button type="button" class="thumb-btn thumb-btn-primary" onclick="stepDict(1)"><span>Câu tiếp</span> <i class="bi bi-arrow-right"></i></button>
+    </div>
+</div>
+
+<!-- MAN HINH TONG KET PHIEN NGHE CHEP -->
+<div class="studio-card" id="dictSummaryBox" style="display:none; max-width:680px; margin:16px auto;"></div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const DICT_PACK = {{ pack_json | tojson }};
+let dictLevel = {{ initial_level | tojson }} || "sentences";
+let inputMode = localStorage.getItem("capyhsk_dict_input_mode") || "hanzi";
+let queue = [];
+let idx = 0;
+let hintStage = 0;
+let picked = [];
+let shuffledChunks = [];
+let sessionStats = { total: 0, correctFirstTry: 0, wrongItems: [], triedCurrent: false };
+
+function stripPinyinTones(str) {
+    const map = {
+        "ā":"a","á":"a","ǎ":"a","à":"a",
+        "ē":"e","é":"e","ě":"e","è":"e",
+        "ī":"i","í":"i","ǐ":"i","ì":"i",
+        "ō":"o","ó":"o","ǒ":"o","ò":"o",
+        "ū":"u","ú":"u","ǔ":"u","ù":"u",
+        "ǖ":"u","ǘ":"u","ǚ":"u","ǜ":"u","ü":"u","v":"u"
+    };
+    return (str || "")
+        .toLowerCase()
+        .replace(/[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜüv]/g, ch => map[ch] || ch)
+        .replace(/[^a-z0-9]/g, "");
+}
+
+function cleanHanzi(str) {
+    return (str || "").replace(/[。，！？、；：“”‘’（）().,!?;:\s]/g, "");
+}
+
+function setDictLevel(lvl, btn) {
+    dictLevel = lvl;
+    document.querySelectorAll("[data-lvl]").forEach(b => b.classList.remove("active"));
+    if (btn) btn.classList.add("active");
+    startDictSession(null);
+}
+
+function setInputMode(mode, btn) {
+    inputMode = mode;
+    localStorage.setItem("capyhsk_dict_input_mode", mode);
+    document.querySelectorAll("[data-inp]").forEach(b => b.classList.remove("active"));
+    if (btn) btn.classList.add("active");
+    else {
+        const match = document.querySelector(`[data-inp="${mode}"]`);
+        if (match) match.classList.add("active");
+    }
+    renderCurrentDict(false);
+}
+
+function startDictSession(customList) {
+    document.getElementById("dictSummaryBox").style.display = "none";
+    document.getElementById("dictationWorkspace").style.display = "block";
+    if (customList) {
+        queue = customList;
+    } else {
+        queue = (DICT_PACK[dictLevel] || []).slice();
+        if (!queue.length) queue = (DICT_PACK.words || []).slice();
+    }
+    idx = 0;
+    sessionStats = { total: queue.length, correctFirstTry: 0, wrongItems: [], triedCurrent: false };
+    renderCurrentDict(true);
+}
+
+function renderCurrentDict(shouldAutoPlay) {
+    const ws = document.getElementById("dictationWorkspace");
+    if (!queue.length) {
+        ws.innerHTML = `<div class="empty-state-hero" style="margin:0;"><div class="empty-visual"><i class="bi bi-earbuds"></i></div><h3>Chưa có dữ liệu cho cấp độ này</h3><p>Hãy chọn cấp độ hoặc bộ lọc bài học khác ở phía trên.</p></div>`;
+        return;
+    }
+
+    const item = queue[idx];
+    hintStage = 0;
+    sessionStats.triedCurrent = false;
+    document.getElementById("dictProgressFill").style.width = Math.round(((idx + 1) / queue.length) * 100) + "%";
+    document.getElementById("dictLessonBadge").textContent = item.section_title ? `Bài ${item.lesson_number} • ${item.section_title}` : `Bài ${item.lesson_number || "-"}`;
+    document.getElementById("dictCounter").textContent = `${idx + 1} / ${queue.length}`;
+    document.getElementById("dictHintBtn").textContent = "💡 Gợi ý (0/3)";
+    document.getElementById("dictHintsStack").innerHTML = "";
+    document.getElementById("dictResultBox").style.display = "none";
+
+    const bmBtn = document.getElementById("dictBookmarkBtn");
+    bmBtn.style.visibility = item.word_id > 0 ? "visible" : "hidden";
+    bmBtn.innerHTML = `<i class="bi ${item.is_bookmarked ? 'bi-star-fill' : 'bi-star'}"></i>`;
+    bmBtn.classList.toggle("bookmarked", !!item.is_bookmarked);
+
+    const typeArea = document.getElementById("dictTypeArea");
+    const chunkArea = document.getElementById("dictChunkArea");
+    const inp = document.getElementById("dictAnswerInput");
+
+    if (inputMode === "chunks") {
+        typeArea.style.display = "none";
+        chunkArea.style.display = "block";
+        picked = [];
+        const baseChunks = (item.chunks && item.chunks.length >= 2) ? item.chunks : Array.from(cleanHanzi(item.text_zh));
+        shuffledChunks = baseChunks.map((text, i) => ({ text, i })).sort(() => Math.random() - 0.5);
+        renderDictChunks();
+    } else {
+        typeArea.style.display = "block";
+        chunkArea.style.display = "none";
+        inp.value = "";
+        inp.placeholder = inputMode === "pinyin"
+            ? "Gõ Pinyin nghe được (không cần gõ dấu thanh, VD: kongtiao)..."
+            : "Nghe và gõ chữ Hán vào đây (Enter để chấm)...";
+    }
+
+    const nextItem = queue[idx + 1];
+    if (nextItem && nextItem.text_zh) preloadChineseAudio(nextItem.text_zh);
+    if (shouldAutoPlay && isAutoSpeakEnabled()) playDictAudio();
+}
+
+function renderDictChunks() {
+    const dz = document.getElementById("dictDropZone");
+    const bank = document.getElementById("dictChunkBank");
+    dz.innerHTML = picked.length ? "" : '<span class="muted-small">Nghe rồi bấm ghép từng cụm chữ đúng thứ tự...</span>';
+    picked.forEach((sIdx, pos) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chunk-chip picked";
+        b.textContent = shuffledChunks[sIdx].text;
+        b.onclick = () => { picked.splice(pos, 1); renderDictChunks(); };
+        dz.appendChild(b);
+    });
+    bank.innerHTML = "";
+    shuffledChunks.forEach((c, sIdx) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chunk-chip" + (picked.includes(sIdx) ? " used" : "");
+        b.textContent = c.text;
+        b.disabled = picked.includes(sIdx);
+        b.onclick = () => { picked.push(sIdx); renderDictChunks(); };
+        bank.appendChild(b);
+    });
+}
+
+function clearDictChunks() { picked = []; renderDictChunks(); }
+
+function playDictAudio(customRate) {
+    if (!queue.length) return;
+    const orb = document.getElementById("dictPlayBtn");
+    if (orb) orb.classList.add("is-playing");
+    speakChineseAsync(queue[idx].text_zh, customRate).finally(() => {
+        if (orb) orb.classList.remove("is-playing");
+    });
+}
+
+function nextDictHint() {
+    if (!queue.length) return;
+    const item = queue[idx];
+    hintStage = Math.min(3, hintStage + 1);
+    document.getElementById("dictHintBtn").textContent = `💡 Gợi ý (${hintStage}/3)`;
+    const stack = document.getElementById("dictHintsStack");
+    const parts = [];
+    if (hintStage >= 1 && item.meaning_vi) {
+        parts.push(`<div class="hint-chip"><strong>Nghĩa:</strong> ${item.meaning_vi}</div>`);
+    }
+    if (hintStage >= 2) {
+        const slots = Array.from(cleanHanzi(item.text_zh)).map(() => "▢").join(" ");
+        parts.push(`<div class="hint-chip"><strong>Pinyin:</strong> <span style="color:var(--orange);">${item.pinyin || "..."}</span> • <span class="muted-small">${slots}</span></div>`);
+    }
+    if (hintStage >= 3) {
+        const clean = Array.from(cleanHanzi(item.text_zh));
+        const curVal = inputMode === "chunks" ? picked.map(i => shuffledChunks[i].text).join("") : cleanHanzi(document.getElementById("dictAnswerInput").value);
+        const curArr = Array.from(curVal);
+        let revealPos = curArr.findIndex((c, i) => clean[i] !== c);
+        if (revealPos === -1) revealPos = Math.min(curArr.length, clean.length - 1);
+        const revealedPrefix = clean.slice(0, Math.max(1, revealPos + 1)).join("");
+        parts.push(`<div class="hint-chip"><strong>Gợi ý chữ:</strong> <span class="manage-zh" style="font-size:1.1rem; font-weight:700;">${revealedPrefix}...</span></div>`);
+    }
+    stack.innerHTML = parts.join("");
+}
+
+function revealDictAnswer() {
+    if (!queue.length) return;
+    const item = queue[idx];
+    const box = document.getElementById("dictResultBox");
+    box.style.display = "block";
+    box.innerHTML = `
+        <div class="muted-small">Đáp án chuẩn:</div>
+        <div class="manage-zh" style="font-size:1.4rem; font-weight:700;">${item.text_zh}</div>
+        <div style="color:var(--orange); font-weight:700;">${item.pinyin}</div>
+        <div class="muted-text">${item.meaning_vi}</div>
+    `;
+    sessionStats.triedCurrent = true;
+}
+
+function checkDictAnswer() {
+    if (!queue.length) return;
+    const item = queue[idx];
+    const box = document.getElementById("dictResultBox");
+    let rawUser = "";
+    if (inputMode === "chunks") {
+        rawUser = picked.map(i => shuffledChunks[i].text).join("");
+    } else {
+        rawUser = (document.getElementById("dictAnswerInput").value || "").trim();
+    }
+    if (!rawUser) {
+        showXpToast("Hãy gõ hoặc ghép câu nghe được trước khi chấm.");
+        return;
+    }
+
+    let isCorrect = false;
+    let diffHtml = "";
+
+    if (inputMode === "pinyin") {
+        const uPy = stripPinyinTones(rawUser);
+        const tPy = stripPinyinTones(item.pinyin);
+        isCorrect = Boolean(tPy) && uPy === tPy;
+        diffHtml = isCorrect
+            ? `<strong class="text-green"><i class="bi bi-check-circle-fill"></i> Pinyin chuẩn xác!</strong>`
+            : `<span class="text-coral">Pinyin chưa khớp.</span> Bạn gõ: <strong>${rawUser}</strong>`;
+    } else {
+        const uNorm = cleanHanzi(rawUser);
+        const tNorm = cleanHanzi(item.text_zh);
+        isCorrect = uNorm === tNorm;
+        const uArr = Array.from(uNorm);
+        const tArr = Array.from(tNorm);
+        diffHtml = tArr.map((ch, i) => `<span class="${uArr[i] === ch ? 'char-ok' : 'char-miss'}">${ch}</span>`).join("");
+        diffHtml = isCorrect
+            ? `<strong class="text-green"><i class="bi bi-check-circle-fill"></i> Chính xác tuyệt đối!</strong>`
+            : `Đối chiếu từng chữ: <span class="diff-zh">${diffHtml}</span>`;
+    }
+
+    box.style.display = "block";
+    box.innerHTML = `
+        <div style="margin-bottom:6px;">${diffHtml}</div>
+        <div class="manage-zh" style="font-size:1.3rem; font-weight:700;">${item.text_zh}</div>
+        <div style="color:var(--orange); font-weight:700; font-size:0.9rem;">${item.pinyin}</div>
+        <div class="muted-text" style="font-size:0.86rem;">${item.meaning_vi}</div>
+        ${!isCorrect ? `<button type="button" class="btn-outline-sm" style="margin-top:8px;" onclick="retryCurrentDict()"><i class="bi bi-arrow-counterclockwise"></i> Chép lại câu này</button>` : ""}
+    `;
+
+    if (isCorrect) {
+        playTone("complete");
+        if (!sessionStats.triedCurrent) sessionStats.correctFirstTry += 1;
+        if (isAutoSpeakEnabled()) playDictAudio();
+        if (item.word_id > 0) recordPracticeProgress(item.word_id, "dictation", hintStage === 0 ? 100 : 85, hintStage === 0 ? 4 : 3);
+    } else {
+        playTone("wrong");
+        if (!sessionStats.wrongItems.includes(item)) sessionStats.wrongItems.push(item);
+        if (item.word_id > 0) recordPracticeProgress(item.word_id, "dictation", 45, 1);
+    }
+    sessionStats.triedCurrent = true;
+}
+
+function retryCurrentDict() {
+    document.getElementById("dictResultBox").style.display = "none";
+    if (inputMode === "chunks") { clearDictChunks(); }
+    else {
+        const inp = document.getElementById("dictAnswerInput");
+        inp.value = "";
+        inp.focus();
+    }
+    playDictAudio(0.75);
+}
+
+function stepDict(delta) {
+    if (!queue.length) return;
+    if (delta > 0 && idx >= queue.length - 1) {
+        showDictSummary();
+        return;
+    }
+    idx = Math.max(0, Math.min(queue.length - 1, idx + delta));
+    renderCurrentDict(true);
+}
+
+function showDictSummary() {
+    document.getElementById("dictationWorkspace").style.display = "none";
+    const sum = document.getElementById("dictSummaryBox");
+    const pct = sessionStats.total ? Math.round((sessionStats.correctFirstTry / sessionStats.total) * 100) : 0;
+    sum.style.display = "block";
+    sum.innerHTML = `
+        <div style="text-align:center;">
+            <div style="font-size:2.4rem; color:var(--green);"><i class="bi bi-trophy-fill"></i></div>
+            <h2>Hoàn thành phiên Nghe Chép!</h2>
+            <p class="muted-text">Đúng ngay lần đầu: <strong>${sessionStats.correctFirstTry} / ${sessionStats.total} (${pct}%)</strong></p>
+            <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap; margin-top:14px;">
+                ${sessionStats.wrongItems.length ? `<button type="button" class="btn-primary" onclick="startDictSession(sessionStats.wrongItems.slice())"><i class="bi bi-arrow-repeat"></i> Chép lại ${sessionStats.wrongItems.length} câu sai</button>` : ""}
+                <button type="button" class="btn-outline" onclick="startDictSession(null)">Luyện lại cả phiên</button>
+                <a href="{{ url_for('main.history', mode='dictation') }}" class="btn-light">Xem lịch sử</a>
+            </div>
+        </div>
+    `;
+}
+
+async function bookmarkCurrentDict() {
+    const item = queue[idx];
+    if (!item || item.word_id <= 0) return;
+    const ok = await toggleWordBookmark(item.word_id, document.getElementById("dictBookmarkBtn"));
+    if (ok !== null) item.is_bookmarked = ok;
+}
+
+// Tu co gon vung loa tren man hinh doc khi ban phim dien thoai bat len
+const answerInp = document.getElementById("dictAnswerInput");
+if (answerInp) {
+    answerInp.addEventListener("focus", () => document.getElementById("dictAudioHero").classList.add("compact-kb"));
+    answerInp.addEventListener("blur", () => setTimeout(() => document.getElementById("dictAudioHero").classList.remove("compact-kb"), 200));
+    answerInp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); checkDictAnswer(); }
+    });
+}
+
+setInputMode(inputMode, null);
+startDictSession(null);
+</script>
+{% endblock %}
