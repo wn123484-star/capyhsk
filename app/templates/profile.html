@@ -18,6 +18,7 @@
         <hr class="soft-hr">
         <h3><i class="bi bi-sliders"></i> Đổi tên hiển thị &amp; Cài đặt học tập</h3>
         <form method="POST" action="{{ url_for('auth.profile') }}" class="stack-form" style="margin-top:12px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="form_type" value="settings">
             <label>Tên hiển thị (có thể đổi tự do, không bị Google ghi đè)
                 <input type="text" name="full_name" value="{{ current_user.full_name }}" minlength="2" maxlength="120" required>
@@ -57,6 +58,7 @@
                         <strong class="text-green">Đã liên kết</strong>
                         {% if current_user.has_password %}
                         <form method="POST" action="{{ url_for('auth.unlink_google') }}" onsubmit="return confirm('Hủy liên kết Google khỏi tài khoản này?');">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                             <button type="submit" class="btn-danger-outline-sm">Hủy</button>
                         </form>
                         {% endif %}
@@ -69,6 +71,7 @@
         <hr class="soft-hr">
         <h3><i class="bi bi-shield-lock"></i> {{ 'Đổi mật khẩu' if current_user.has_password else 'Tạo mật khẩu đồng bộ' }}</h3>
         <form method="POST" action="{{ url_for('auth.profile') }}" class="stack-form" style="margin-top:12px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="form_type" value="password">
             {% if current_user.has_password %}<label>Mật khẩu hiện tại<input type="password" name="current_password" required></label>{% endif %}
             <label>Mật khẩu mới (tối thiểu 6 ký tự)<input type="password" name="new_password" minlength="6" required></label>

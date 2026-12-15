@@ -1,5 +1,5 @@
-from datetime import date
 import math
+from app.utils.time_utils import vn_today
 from flask import Blueprint, render_template, request, redirect, url_for, flash, abort, jsonify
 from flask_login import current_user, login_required
 from app.extensions import db
@@ -150,7 +150,7 @@ def api_global_search():
 @login_required
 @feature_required("feat_history")
 def history():
-    today = date.today()
+    today = vn_today()
     year = request.args.get("year", type=int) or today.year
     month = request.args.get("month", type=int) or today.month
     mode_filter = (request.args.get("mode") or "").strip()
@@ -294,7 +294,7 @@ def add_word():
 @login_required
 def edit_word(word_id: int):
     word = db.get_or_404(VocabWord, word_id)
-    if not current_user.is_admin and word.owner_user_id != current_user.id:
+    if not current_user.is_admin and (not word.is_custom or word.owner_user_id != current_user.id):
         abort(403)
     word.hanzi = (request.form.get("hanzi") or word.hanzi).strip()
     word.pinyin = (request.form.get("pinyin") or word.pinyin).strip()
@@ -315,7 +315,7 @@ def edit_word(word_id: int):
 @login_required
 def delete_word(word_id: int):
     word = db.get_or_404(VocabWord, word_id)
-    if not current_user.is_admin and word.owner_user_id != current_user.id:
+    if not current_user.is_admin and (not word.is_custom or word.owner_user_id != current_user.id):
         abort(403)
     label = word.hanzi
     db.session.delete(word)

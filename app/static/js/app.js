@@ -1,10 +1,76 @@
-(function () {
-    // 1. Bao ve CSRF tu dong & chong bam dup nut gui form
-    function getCsrfToken() {
-        const meta = document.querySelector('meta[name="csrf-token"]');
-        return meta ? meta.getAttribute("content") : "";
-    }
+function escapeHtml(str) {
+    return String(str === null || str === undefined ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
 
+function lcsDiffHtml(userStr, targetStr) {
+    const a = Array.from(userStr || "");
+    const b = Array.from(targetStr || "");
+    const m = a.length;
+    const n = b.length;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = m - 1; i >= 0; i--) {
+        for (let j = n - 1; j >= 0; j--) {
+            dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+    }
+    const matched = new Array(n).fill(false);
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+        if (a[i] === b[j]) {
+            matched[j] = true;
+            i += 1;
+            j += 1;
+        } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    return b.map((ch, idx) => `<span class="${matched[idx] ? "char-ok" : "char-miss"}">${escapeHtml(ch)}</span>`).join("");
+}
+
+function getCsrfToken() {
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? meta.getAttribute("content") : "";
+}
+
+async function apiFetchJson(url, options) {
+    const opts = Object.assign({ headers: {} }, options || {});
+    const isFormData = typeof FormData !== "undefined" && opts.body instanceof FormData;
+    const headers = Object.assign({ Accept: "application/json" }, opts.headers || {});
+    const token = getCsrfToken();
+    if (token && !headers["X-CSRF-Token"]) {
+        headers["X-CSRF-Token"] = token;
+    }
+    if (!isFormData && opts.body && typeof opts.body === "string" && !headers["Content-Type"]) {
+        headers["Content-Type"] = "application/json";
+    }
+    opts.headers = headers;
+
+    const res = await fetch(url, opts);
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    if (contentType.includes("application/json")) {
+        const data = await res.json();
+        return { res, data };
+    }
+    const rawText = await res.text();
+    const errMsg = res.status === 400
+        ? "Phiên làm việc hoặc mã bảo mật đã hết hạn (400). Vui lòng tải lại trang (F5) rồi thử lại."
+        : (res.status === 401
+            ? "Vui lòng đăng nhập lại để tiếp tục."
+            : (res.status === 403
+                ? "Bạn không có quyền thực hiện thao tác này (403)."
+                : `Máy chủ trả phản hồi không hợp lệ (HTTP ${res.status}).`));
+    return { res, data: { ok: false, error: errMsg, message: errMsg, raw: rawText.slice(0, 120) } };
+}
+
+(function () {
     function attachCsrfToForm(form) {
         if (!form || (form.method || "GET").toUpperCase() !== "POST") return;
         const token = getCsrfToken();
@@ -23,15 +89,19 @@
     document.addEventListener("submit", (e) => {
         const form = e.target;
         attachCsrfToForm(form);
+    }, true);
+
+    document.addEventListener("submit", (e) => {
+        if (e.defaultPrevented) return;
+        const form = e.target;
         if ((form.method || "GET").toUpperCase() === "POST") {
             const btn = form.querySelector('button[type="submit"]');
             if (btn && !btn.disabled) {
-                btn.dataset.origText = btn.innerHTML;
                 setTimeout(() => { btn.disabled = true; }, 20);
                 setTimeout(() => { btn.disabled = false; }, 3500);
             }
         }
-    }, true);
+    }, false);
 
     const origFetch = window.fetch.bind(window);
     window.fetch = function (input, init) {
@@ -52,7 +122,6 @@
         return origFetch(input, opts);
     };
 
-    // 2. Theme Light (Ivory) / Dark
     const html = document.documentElement;
     const savedTheme = localStorage.getItem("vocapy_theme") || "light";
     html.setAttribute("data-theme", savedTheme);
@@ -76,7 +145,6 @@
         });
     }
 
-    // 3. Sidebar & Mobile Drawer
     const sidebar = document.getElementById("appSidebar");
     const toggleBtn = document.getElementById("sidebarToggleBtn");
     if (sidebar && toggleBtn) {
@@ -101,7 +169,6 @@
         });
     }
 
-    // 4. Category filter & Waterfall layout
     const filterBar = document.getElementById("categoryFilterBar");
     if (filterBar) {
         filterBar.addEventListener("click", (e) => {
@@ -120,7 +187,6 @@
     setRoadmapLayout(savedLayout, true);
     initSpeechControls();
 
-    // 5. Phim tat Ctrl+K tim nhanh toan trang + Esc dong modal
     document.addEventListener("keydown", (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
             e.preventDefault();
@@ -151,7 +217,6 @@
     });
 })();
 
-// --- GOOGLE TTS ENGINE (CO CACHE MP3 + FALLBACK TRINH DUYET) ---
 let _ttsAudio = null;
 function stopChineseAudio() {
     if (_ttsAudio) {
@@ -219,7 +284,6 @@ function speakChinese(text) {
     speakChineseAsync(text);
 }
 
-// --- QUICK SEARCH CTRL+K ---
 function openQuickSearch() {
     openModal("quickSearchModal");
     const inp = document.getElementById("quickSearchInput");
@@ -234,27 +298,26 @@ async function runQuickSearch(q) {
     if (!box) return;
     const kw = (q || "").trim();
     if (!kw) {
-        box.innerHTML = '<p class="muted-small">Nhập từ khóa để tra cứu ngay trong toàn bộ học liệu.</p>';
+        box.innerHTML = '<p class="muted-small">Nhập từ khóa để tra cứu nhanh.</p>';
         return;
     }
     box.innerHTML = '<p class="muted-small">Đang tìm kiếm...</p>';
     try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(kw)}`);
-        const data = await res.json();
+        const { data } = await apiFetchJson(`/api/search?q=${encodeURIComponent(kw)}`);
         const parts = [];
         if (data.lessons && data.lessons.length) {
             parts.push('<div class="qs-group-title">Bài học</div>' + data.lessons.map(l =>
-                `<a class="qs-row" href="${l.url}"><span class="lesson-num-chip">Bài ${l.lesson_number}</span> <strong class="manage-zh">${l.title_zh}</strong> <span class="muted-small">${l.title_vi}</span></a>`
+                `<a class="qs-row" href="${escapeHtml(l.url)}"><span class="lesson-num-chip">Bài ${escapeHtml(l.lesson_number)}</span> <strong class="manage-zh">${escapeHtml(l.title_zh)}</strong> <span class="muted-small">${escapeHtml(l.title_vi)}</span></a>`
             ).join(""));
         }
         if (data.words && data.words.length) {
             parts.push('<div class="qs-group-title">Từ vựng</div>' + data.words.map(w =>
-                `<a class="qs-row" href="${w.url}"><strong class="manage-zh">${w.hanzi}</strong> <span style="color:var(--orange);font-weight:700;">${w.pinyin}</span> <span>${w.meaning_vi}</span> <span class="cat-mini-tag" style="margin-left:auto;">Bài ${w.lesson_number}</span></a>`
+                `<a class="qs-row" href="${escapeHtml(w.url)}"><strong class="manage-zh">${escapeHtml(w.hanzi)}</strong> <span style="color:var(--orange);font-weight:700;">${escapeHtml(w.pinyin)}</span> <span>${escapeHtml(w.meaning_vi)}</span> <span class="cat-mini-tag" style="margin-left:auto;">Bài ${escapeHtml(w.lesson_number)}</span></a>`
             ).join(""));
         }
         if (data.grammars && data.grammars.length) {
             parts.push('<div class="qs-group-title">Ngữ pháp</div>' + data.grammars.map(g =>
-                `<a class="qs-row" href="${g.url}"><strong>${g.title}</strong> <span class="cat-mini-tag" style="margin-left:auto;">Bài ${g.lesson_number}</span></a>`
+                `<a class="qs-row" href="${escapeHtml(g.url)}"><strong>${escapeHtml(g.title)}</strong> <span class="cat-mini-tag" style="margin-left:auto;">Bài ${escapeHtml(g.lesson_number)}</span></a>`
             ).join(""));
         }
         box.innerHTML = parts.length ? parts.join("") : '<p class="muted-small">Không tìm thấy kết quả phù hợp.</p>';
@@ -282,8 +345,7 @@ async function performDailyCheckin() {
     const btn = document.getElementById("dailyCheckinBtn");
     if (btn) btn.disabled = true;
     try {
-        const res = await fetch("/api/checkin", { method: "POST" });
-        const data = await res.json();
+        const { res, data } = await apiFetchJson("/api/checkin", { method: "POST" });
         if (!res.ok || !data.ok) {
             showXpToast(data.error || "Vui lòng đăng nhập để điểm danh.");
             if (btn) btn.disabled = false;
@@ -305,7 +367,7 @@ async function performDailyCheckin() {
         if (streakBig && data.streak !== undefined) streakBig.textContent = data.streak;
         if (streakTop && data.streak !== undefined) streakTop.textContent = data.streak;
         if (coinEl && data.coins !== undefined) coinEl.textContent = data.coins;
-        if (xpEl && data.level !== undefined) xpEl.textContent = `Cấp ${data.level} • ${data.xp} XP`;
+        if (xpEl && data.level !== undefined) xpEl.textContent = `Lv.${data.level} • ${data.xp} XP`;
 
         if (data.already) {
             showXpToast("Hôm nay bạn đã điểm danh rồi!");
@@ -420,13 +482,12 @@ function _syncSpeechLabels(autoSpeak, rate) {
     const mBtn = document.getElementById("mobileAutoSpeakBtn");
     const sel = document.getElementById("globalSpeechRate");
     const mSel = document.getElementById("mobileSpeechRate");
-        if (btn) {
-            btn.classList.toggle("active", autoSpeak);
-            btn.title = autoSpeak ? "Tự phát âm: Đang bật" : "Tự phát âm: Đang tắt";
-        }
-        if (ic) ic.className = autoSpeak ? "bi bi-volume-up-fill" : "bi bi-volume-mute-fill";
-        if (mBtn) mBtn.textContent = autoSpeak ? "Tự phát âm: Đang bật" : "Tự phát âm: Đang tắt";
-    === END_CODE
+    if (btn) {
+        btn.classList.toggle("active", autoSpeak);
+        btn.title = autoSpeak ? "Tự phát âm: Đang bật" : "Tự phát âm: Đang tắt";
+    }
+    if (ic) ic.className = autoSpeak ? "bi bi-volume-up-fill" : "bi bi-volume-mute-fill";
+    if (mBtn) mBtn.textContent = autoSpeak ? "Tự phát âm: Đang bật" : "Tự phát âm: Đang tắt";
     if (sel) sel.value = String(rate);
     if (mSel) mSel.value = String(rate);
 }
@@ -448,7 +509,7 @@ function initSpeechControls() {
 }
 
 async function syncAudioPref(payload) {
-    try { await fetch("/api/preferences/audio", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); } catch (_) {}
+    try { await apiFetchJson("/api/preferences/audio", { method: "POST", body: JSON.stringify(payload) }); } catch (_) {}
 }
 
 function toggleAutoSpeak() {
@@ -492,8 +553,7 @@ async function openNotifDetail(item) {
     if (item.link_url) { document.getElementById("ndActionLink").href = item.link_url; actWrap.style.display = "block"; } else { actWrap.style.display = "none"; }
     openModal("notifDetailModal");
     try {
-        const res = await fetch(`/api/notifications/${item.id}/read`, { method: "POST" });
-        const data = await res.json();
+        const { data } = await apiFetchJson(`/api/notifications/${item.id}/read`, { method: "POST" });
         const row = document.getElementById(`notif-row-${item.id}`);
         if (row) row.classList.remove("unread");
         const badge = document.getElementById("notifUnreadBadge");
@@ -506,7 +566,7 @@ async function openNotifDetail(item) {
 
 async function markAllNotifsRead() {
     try {
-        await fetch("/api/notifications/read-all", { method: "POST" });
+        await apiFetchJson("/api/notifications/read-all", { method: "POST" });
         document.querySelectorAll(".notif-item.unread").forEach(el => el.classList.remove("unread"));
         const badge = document.getElementById("notifUnreadBadge");
         if (badge) badge.style.display = "none";
@@ -551,8 +611,7 @@ function showXpToast(msg) {
 
 async function toggleWordBookmark(wordId, btnEl) {
     try {
-        const res = await fetch(`/api/words/${wordId}/bookmark`, { method: "POST" });
-        const data = await res.json();
+        const { res, data } = await apiFetchJson(`/api/words/${wordId}/bookmark`, { method: "POST" });
         if (!res.ok || !data.ok) { showXpToast(data.error || "Đăng nhập để đánh dấu từ khó."); return null; }
         if (btnEl) {
             btnEl.innerHTML = `<i class="bi ${data.is_bookmarked ? 'bi-star-fill' : 'bi-star'}"></i>`;
@@ -563,16 +622,16 @@ async function toggleWordBookmark(wordId, btnEl) {
     } catch (_) { return null; }
 }
 
-async function recordPracticeProgress(wordId, mode, score, quality) {
+async function recordPracticeProgress(wordId, mode, score, quality, extra) {
     try {
-        const payload = { word_id: wordId, mode: mode, score: score };
+        const payload = { word_id: wordId || 0, mode: mode, score: score };
         if (quality !== undefined && quality !== null) payload.quality = quality;
-        const res = await fetch("/api/progress/record", {
+        if (extra && extra.lesson_id) payload.lesson_id = extra.lesson_id;
+        if (extra && extra.item_label) payload.item_label = extra.item_label;
+        const { data } = await apiFetchJson("/api/progress/record", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
             body: JSON.stringify(payload)
         });
-        const data = await res.json();
         if (data && data.ok && !data.guest) {
             const coinEl = document.getElementById("globalCoins");
             const streakEl = document.getElementById("globalStreak");
@@ -583,7 +642,7 @@ async function recordPracticeProgress(wordId, mode, score, quality) {
             if (coinEl && data.coins !== undefined) coinEl.textContent = data.coins;
             if (streakEl && data.streak !== undefined) streakEl.textContent = data.streak;
             if (streakBig && data.streak !== undefined) streakBig.textContent = data.streak;
-            if (xpEl && data.level !== undefined) xpEl.textContent = `Cấp ${data.level} • ${data.xp} XP`;
+            if (xpEl && data.level !== undefined) xpEl.textContent = `Lv.${data.level} • ${data.xp} XP`;
             if (goalText && data.today_practiced !== undefined) goalText.textContent = `${data.today_practiced} / ${data.daily_goal} lượt`;
             if (goalFill && data.goal_pct !== undefined) goalFill.style.width = `${data.goal_pct}%`;
             showXpToast(`+${data.xp_delta} XP • +${data.coins_delta} Xu`);

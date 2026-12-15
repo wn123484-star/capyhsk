@@ -12,6 +12,7 @@
         <a href="{{ url_for('manage.export_data') }}" class="btn-outline"><i class="bi bi-download"></i> Sao lưu JSON</a>
         {% if empty_lessons_count > 0 %}
         <form method="POST" action="{{ url_for('manage.purge_empty_lessons') }}" onsubmit="return confirm('Xóa toàn bộ {{ empty_lessons_count }} bài trống?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" class="btn-danger-outline"><i class="bi bi-trash3"></i> Dọn {{ empty_lessons_count }} bài trống</button>
         </form>
         {% endif %}
@@ -34,12 +35,14 @@
             </div>
             <div style="display:flex; gap:5px;">
                 <form method="POST" action="{{ url_for('manage.toggle_course_publish', course_id=c.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="icon-circle-btn" title="{{ 'Ẩn khóa học' if c.is_published else 'Bật công khai' }}">
                         <i class="bi {{ 'bi-eye-fill text-green' if c.is_published else 'bi-eye-slash' }}"></i>
                     </button>
                 </form>
                 <button type="button" class="icon-circle-btn" onclick='openEditCourseModal({{ {"id": c.id, "title": c.title, "language": c.language, "level_label": c.level_label, "description": c.description or ""} | tojson }})' title="Sửa khóa học"><i class="bi bi-pencil-square"></i></button>
                 <form method="POST" action="{{ url_for('manage.delete_course', course_id=c.id) }}" onsubmit="return confirm('Xóa khóa học {{ c.title }}?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button>
                 </form>
             </div>
@@ -64,6 +67,7 @@
     <p class="muted-text" style="margin-bottom:14px;">Hỗ trợ nhập đồng thời: <strong>Khóa học + Bài học + Mục tiêu + Ghi chú văn hóa + Từ vựng (chiết tự) + Ngữ pháp (nhiều ví dụ &amp; lỗi hay sai) + Nhiều đoạn Bài khóa</strong>.</p>
 
     <form method="POST" action="{{ url_for('manage.import_data') }}" enctype="multipart/form-data" id="smartImportForm" class="stack-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="import-options-grid">
             <label>Gắn vào khóa học (nếu tệp không ghi)
                 <select name="course_id" id="impCourseId">
@@ -117,6 +121,7 @@
     <div class="studio-card">
         <h3><i class="bi bi-journal-plus text-blue"></i> Tạo nhanh Bài học lẻ</h3>
         <form method="POST" action="{{ url_for('manage.create_lesson') }}" class="stack-form" style="margin-top:12px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="two-col">
                 <label>Khóa học<select name="course_id"><option value="">Chưa gắn khóa</option>{% for c in courses %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}</select></label>
                 <label>Số bài *<input type="number" name="lesson_number" min="1" required></label>
@@ -159,10 +164,11 @@
                 <div class="vocab-actions">
                     <a href="{{ url_for('manage.lesson_builder', lesson_id=ls.id) }}" class="btn-primary-sm"><i class="bi bi-layers"></i> Soạn</a>
                     <form method="POST" action="{{ url_for('manage.toggle_lesson_publish', lesson_id=ls.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <button type="submit" class="icon-circle-btn" title="Bật / Ẩn bài"><i class="bi {{ 'bi-eye-fill text-green' if ls.is_published else 'bi-eye-slash' }}"></i></button>
                     </form>
                     <button type="button" class="icon-circle-btn" onclick='openEditLessonModal({{ {"id": ls.id, "course_id": ls.course_id or "", "title_zh": ls.title_zh, "title_pinyin": ls.title_pinyin, "title_vi": ls.title_vi, "grammar_focus": ls.grammar_focus, "category": ls.category, "difficulty": ls.difficulty} | tojson }})' title="Sửa"><i class="bi bi-pencil-square"></i></button>
-                    <form method="POST" action="{{ url_for('manage.delete_lesson', lesson_id=ls.id) }}" onsubmit="return confirm('Xóa Bài {{ ls.lesson_number }}?');"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa"><i class="bi bi-trash3"></i></button></form>
+                    <form method="POST" action="{{ url_for('manage.delete_lesson', lesson_id=ls.id) }}" onsubmit="return confirm('Xóa Bài {{ ls.lesson_number }}?');"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa"><i class="bi bi-trash3"></i></button></form>
                 </div>
             </div>
             {% endfor %}
@@ -178,6 +184,7 @@
     <div class="modal-box">
         <div class="modal-head"><h3><i class="bi bi-collection-fill"></i> Tạo Khóa học</h3><button type="button" onclick="closeModal('createCourseModal')"><i class="bi bi-x-lg"></i></button></div>
         <form method="POST" action="{{ url_for('manage.create_course') }}" class="stack-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="two-col"><label>Mã khóa *<input type="text" name="code" placeholder="VD: HSK3-P2" required></label><label>Ngôn ngữ<input type="text" name="language" value="Tiếng Trung"></label></div>
             <label>Tên hiển thị *<input type="text" name="title" required></label>
             <label>Cấp độ<input type="text" name="level_label" value="Trung cấp"></label>
@@ -190,6 +197,7 @@
     <div class="modal-box">
         <div class="modal-head"><h3><i class="bi bi-pencil-square"></i> Sửa Khóa học</h3><button type="button" onclick="closeModal('editCourseModal')"><i class="bi bi-x-lg"></i></button></div>
         <form method="POST" id="editCourseForm" class="stack-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <label>Tên hiển thị *<input type="text" name="title" id="ecTitle" required></label>
             <div class="two-col">
                 <label>Ngôn ngữ<input type="text" name="language" id="ecLanguage"></label>
@@ -205,6 +213,7 @@
     <div class="modal-box">
         <div class="modal-head"><h3><i class="bi bi-pencil-square"></i> Sửa thông tin Bài học</h3><button type="button" onclick="closeModal('editLessonModal')"><i class="bi bi-x-lg"></i></button></div>
         <form method="POST" id="editLessonForm" class="stack-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="two-col">
                 <label>Khóa học<select name="course_id" id="elCourseId"><option value="">Chưa gắn khóa</option>{% for c in courses %}<option value="{{ c.id }}">{{ c.title }}</option>{% endfor %}</select></label>
                 <label>Độ khó<select name="difficulty" id="elDifficulty"><option value="1">1/5</option><option value="2">2/5</option><option value="3">3/5</option><option value="4">4/5</option><option value="5">5/5</option></select></label>
@@ -286,24 +295,24 @@ async function runImportPreview() {
     fd.append("raw_data", rawArea.value);
 
     try {
-        const res = await fetch("{{ url_for('manage.api_import_preview') }}", { method: "POST", body: fd });
-        const data = await res.json();
+        const { data } = await apiFetchJson("{{ url_for('manage.api_import_preview') }}", { method: "POST", body: fd });
         if (!data.ok) {
-            box.innerHTML = `<div class="preview-error-card"><strong><i class="bi bi-x-octagon-fill"></i> Phát hiện lỗi cấu trúc:</strong><ul>${(data.errors || []).map(e => `<li>${e}</li>`).join("")}</ul></div>`;
+            const errs = (data.errors && data.errors.length) ? data.errors : [data.error || data.message || "Lỗi kiểm tra dữ liệu."];
+            box.innerHTML = `<div class="preview-error-card"><strong><i class="bi bi-x-octagon-fill"></i> Phát hiện lỗi cấu trúc:</strong><ul>${errs.map(e => `<li>${escapeHtml(e)}</li>`).join("")}</ul></div>`;
             return;
         }
         const s = data.stats;
         const warnHtml = (data.warnings && data.warnings.length)
-            ? `<div class="preview-warn-card"><strong><i class="bi bi-exclamation-triangle-fill"></i> Lưu ý:</strong><ul>${data.warnings.map(w => `<li>${w}</li>`).join("")}</ul></div>`
+            ? `<div class="preview-warn-card"><strong><i class="bi bi-exclamation-triangle-fill"></i> Lưu ý:</strong><ul>${data.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join("")}</ul></div>`
             : "";
         const rowsHtml = (data.lessons_preview || []).map(ls => `
             <tr>
-                <td><strong>Bài ${ls.lesson_number}</strong></td>
-                <td><span class="manage-zh">${ls.title_zh}</span> — ${ls.title_vi}</td>
-                <td><span class="cat-mini-tag">${ls.action}</span></td>
-                <td>${ls.words_count} từ</td>
-                <td>${ls.grammar_count} ngữ pháp</td>
-                <td>${ls.dialogues_count} câu</td>
+                <td><strong>Bài ${escapeHtml(ls.lesson_number)}</strong></td>
+                <td><span class="manage-zh">${escapeHtml(ls.title_zh)}</span> — ${escapeHtml(ls.title_vi)}</td>
+                <td><span class="cat-mini-tag">${escapeHtml(ls.action)}</span></td>
+                <td>${escapeHtml(ls.words_count)} từ</td>
+                <td>${escapeHtml(ls.grammar_count)} ngữ pháp</td>
+                <td>${escapeHtml(ls.dialogues_count)} câu</td>
             </tr>
         `).join("");
 

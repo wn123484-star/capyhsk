@@ -1,11 +1,11 @@
-from datetime import datetime, date
 import hashlib
 import json
 import re
 import requests
 from app.extensions import db
-from app.models.community import AiGradeCache, PracticeLog
+from app.models.community import AiGradeCache, PracticeLog, GroqApiKey
 from app.services.settings_service import SettingsService
+from app.utils.time_utils import vn_start_of_today_utc_naive
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 
@@ -24,7 +24,7 @@ EXCLUDED_MODEL_TOKENS = (
 
 LOW_TOKEN_PRIORITY_PATTERNS = [
     ("llama-3.1-8b-instant", 1, "Siêu nhanh, ít token nhất (Khuyên dùng Free)"),
-    ("llama-3.3-70b-versatile", 2, "Chấm ngữ pháp HSK rất chuẩn, không tốn token suy luận"),
+    ("llama-3.3-70b-versatile", 2, "Chấm ngữ pháp HSK chuẩn, không tốn token suy luận"),
     ("llama-4-scout", 3, "Đời mới, cân bằng tốc độ & ngữ pháp"),
     ("qwen-2.5", 4, "Tối ưu tiếng Trung"),
     ("gemma2-9b", 5, "Nhẹ & phản hồi nhanh"),
@@ -50,11 +50,28 @@ def _is_reasoning_model(model_id: str) -> bool:
     return ("gpt-oss" in mid) or ("qwen3" in mid) or ("deepseek-r1" in mid)
 
 
+def _contains_target_word(target_word: str, sentence: str) -> bool:
+    clean_w = (target_word or "").strip()
+    if not clean_w:
+        return True
+    if clean_w in sentence:
+        return True
+    hanzi_chars = [ch for ch in clean_w if "\u4e00" <= ch <= "\u9fff"]
+    if len(hanzi_chars) >= 2:
+        pos = 0
+        for ch in hanzi_chars:
+            found = sentence.find(ch, pos)
+            if found == -1:
+                return False
+            pos = found + 1
+        return True
+    return False
+
+
 def _extract_json_object(raw_text: str) -> dict | None:
     text = (raw_text or "").strip()
     if not text:
         return None
-    # Go bo the <think>...</think> neu mo hinh tra ve
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
     try:
         parsed = json.loads(text)
@@ -83,8 +100,41 @@ def _clamp_int(val, lo: int, hi: int, default: int = 0) -> int:
 
 class AiService:
     @staticmethod
+    def test_single_key(key_id: int) -> tuple[bool, str]:
+        row = db.session.get(GroqApiKey, int(key_id))
+        if not row:
+            return False, "Không tìm thấy API Key."
+        try:
+            resp = requests.get(
+                f"{GROQ_BASE_URL}/models",
+                headers={"Authorization": f"Bearer {row.api_key}"},
+                timeout=12,
+            )
+        except requests.RequestException as exc:
+            SettingsService.mark_groq_key_result(row.id, ok=False, status_code=504, err_detail=str(exc))
+            return False, f"{row.label}: Lỗi kết nối mạng ({exc})."
+
+        if resp.status_code == 200:
+            payload = resp.json() if resp.content else {}
+            cnt = len(payload.get("data") or [])
+            SettingsService.mark_groq_key_result(row.id, ok=True, status_code=200)
+            return True, f"{row.label} hoạt động tốt ({cnt} mô hình khả dụng)."
+        if resp.status_code == 401:
+            SettingsService.mark_groq_key_result(row.id, ok=False, status_code=401, err_detail="Invalid API Key")
+            return False, f"{row.label}: API Key không hợp lệ hoặc đã bị thu hồi (401)."
+        if resp.status_code == 429:
+            SettingsService.mark_groq_key_result(row.id, ok=False, status_code=429, err_detail="Rate limit")
+            return False, f"{row.label}: Đang chạm hạn mức tần suất (429)."
+        SettingsService.mark_groq_key_result(row.id, ok=False, status_code=resp.status_code, err_detail=resp.text[:120])
+        return False, f"{row.label}: Groq trả mã {resp.status_code}."
+
+    @staticmethod
     def discover_available_models(api_key: str | None = None) -> tuple[bool, list[dict], str]:
-        candidates = [{"id": "_inline", "key": api_key.strip(), "label": "Key vừa nhập"}] if (api_key and api_key.strip()) else SettingsService.pick_rotated_groq_keys()
+        candidates = (
+            [{"id": None, "key": api_key.strip(), "label": "Key vừa nhập"}]
+            if (api_key and api_key.strip())
+            else SettingsService.pick_rotated_groq_keys()
+        )
         if not candidates:
             return False, [], "Chưa có Groq API Key nào trong kho xoay vòng."
 
@@ -98,12 +148,16 @@ class AiService:
                     timeout=12,
                 )
             except requests.RequestException as exc:
+                if key_entry["id"] is not None:
+                    SettingsService.mark_groq_key_result(key_entry["id"], ok=False, status_code=504, err_detail=str(exc))
                 last_err = f"Lỗi mạng với {key_entry['label']}: {exc}"
                 continue
 
             if resp.status_code != 200:
-                if key_entry["id"] != "_inline":
-                    SettingsService.mark_groq_key_result(key_entry["id"], ok=False, status_code=resp.status_code)
+                if key_entry["id"] is not None:
+                    SettingsService.mark_groq_key_result(
+                        key_entry["id"], ok=False, status_code=resp.status_code, err_detail=resp.text[:120]
+                    )
                 last_err = f"{key_entry['label']} trả mã {resp.status_code}"
                 continue
 
@@ -177,7 +231,11 @@ class AiService:
             feedback_vi = (
                 "Câu đúng ngữ pháp, dùng từ tự nhiên và rõ ý!"
                 if total >= 85
-                else ("Câu cơ bản đúng ý, có thể tham khảo câu gợi ý bên dưới cho mượt hơn." if total >= 70 else "Câu có lỗi ngữ pháp hoặc cách dùng từ, hãy xem câu sửa bên dưới.")
+                else (
+                    "Câu cơ bản đúng ý, có thể tham khảo câu gợi ý bên dưới cho mượt hơn."
+                    if total >= 70
+                    else "Câu có lỗi ngữ pháp hoặc cách dùng từ, hãy xem câu sửa bên dưới."
+                )
             )
 
         return {
@@ -215,17 +273,17 @@ class AiService:
         clean_sent = (sentence_zh or "").strip()
         clean_word = (target_hanzi or "").strip()
 
-        # 1. Pre-check quy tac (0 token)
         if not clean_sent:
-            return {"ok": False, "precheck": True, "tokens_used": 0, "error": "Hãy nhập câu tiếng Trung bạn tự đặt trước khi bấm chấm."}
+            return {"ok": False, "precheck": True, "http_status": 200, "tokens_used": 0, "error": "Hãy nhập câu tiếng Trung bạn tự đặt trước khi bấm chấm."}
         if len(clean_sent) > 120:
-            return {"ok": False, "precheck": True, "tokens_used": 0, "error": "Câu quá dài (tối đa 120 ký tự)."}
+            return {"ok": False, "precheck": True, "http_status": 200, "tokens_used": 0, "error": "Câu quá dài (tối đa 120 ký tự)."}
         if len(re.findall(r"[\u4e00-\u9fff]", clean_sent)) < 2:
-            return {"ok": False, "precheck": True, "tokens_used": 0, "error": "Hãy gõ câu bằng chữ Hán (tối thiểu 2 chữ Hán)."}
-        if clean_word and clean_word not in clean_sent:
+            return {"ok": False, "precheck": True, "http_status": 200, "tokens_used": 0, "error": "Hãy gõ câu bằng chữ Hán (tối thiểu 2 chữ Hán)."}
+        if clean_word and not _contains_target_word(clean_word, clean_sent):
             return {
                 "ok": False,
                 "precheck": True,
+                "http_status": 200,
                 "tokens_used": 0,
                 "error": f"Câu bạn đặt chưa chứa từ mục tiêu “{clean_word}” (chưa tốn token AI).",
             }
@@ -234,6 +292,7 @@ class AiService:
         if not rotated_keys:
             return {
                 "ok": False,
+                "http_status": 503,
                 "error": "Quản trị viên chưa thêm Groq API Key nào trong trang Quản trị Admin. Bạn có thể chuyển sang tab 'Chép câu mẫu'.",
             }
 
@@ -241,10 +300,9 @@ class AiService:
         if not model_name:
             ok_disc, models, err_disc = AiService.discover_available_models()
             if not ok_disc or not models:
-                return {"ok": False, "error": f"Chưa chọn được mô hình Groq khả dụng: {err_disc}"}
+                return {"ok": False, "http_status": 503, "error": f"Chưa chọn được mô hình Groq khả dụng: {err_disc}"}
             model_name = models[0]["id"]
 
-        # 2. Kiem tra bo nho dem AiGradeCache (0 token neu trung cau)
         norm_for_key = re.sub(r"\s+", "", clean_sent)
         cache_key = hashlib.sha256(f"{clean_word}|{norm_for_key}|{model_name}".encode("utf-8")).hexdigest()
         if not bypass_cache:
@@ -252,21 +310,25 @@ class AiService:
             if cached_row:
                 parsed_cache = _extract_json_object(cached_row.result_json)
                 if parsed_cache:
-                    return AiService._normalize_result(parsed_cache, clean_word, clean_sent, model_name, tokens_used=0, cached=True, key_label="Cache")
+                    return AiService._normalize_result(
+                        parsed_cache, clean_word, clean_sent, model_name, tokens_used=0, cached=True, key_label="Cache"
+                    )
 
-        # 3. Kiem tra han muc ngay cua hoc vien
         if not is_admin_test and user and getattr(user, "is_authenticated", False) and not user.is_admin:
             limit = SettingsService.get_groq_daily_limit()
-            start_of_day = datetime.combine(date.today(), datetime.min.time())
+            start_of_day_utc = vn_start_of_today_utc_naive()
             used_today = PracticeLog.query.filter(
                 PracticeLog.user_id == user.id,
                 PracticeLog.mode == "ai_sentence",
-                PracticeLog.created_at >= start_of_day,
+                PracticeLog.created_at >= start_of_day_utc,
             ).count()
             if used_today >= limit:
-                return {"ok": False, "error": f"Bạn đã dùng hết {limit} lượt chấm AI hôm nay. Hãy quay lại ngày mai hoặc dùng Chép câu mẫu."}
+                return {
+                    "ok": False,
+                    "http_status": 429,
+                    "error": f"Bạn đã dùng hết {limit} lượt chấm AI hôm nay. Hãy quay lại ngày mai hoặc dùng Chép câu mẫu.",
+                }
 
-        # 4. Goi Groq API theo thu tu xoay vong + tu dong failover sang key ke tiep neu gap 429/loi
         system_prompt = (
             "Bạn là giáo viên tiếng Trung HSK 3. Chấm câu học viên tự đặt theo 4 tiêu chí. "
             "CHỈ trả về 1 JSON hợp lệ (không markdown) với ĐẦY ĐỦ 7 khóa: "
@@ -293,30 +355,38 @@ class AiService:
             base_body["reasoning_effort"] = "low"
 
         last_err = "Không nhận được phản hồi hợp lệ từ Groq."
+        saw_rate_limit = False
         for key_entry in rotated_keys:
             req_body = dict(base_body)
             headers = {"Authorization": f"Bearer {key_entry['key']}", "Content-Type": "application/json"}
             try:
                 resp = requests.post(f"{GROQ_BASE_URL}/chat/completions", headers=headers, json=req_body, timeout=20)
-                if resp.status_code == 400 and ("reasoning_effort" in (resp.text or "").lower() or "response_format" in (resp.text or "").lower()):
+                if resp.status_code == 400 and (
+                    "reasoning_effort" in (resp.text or "").lower() or "response_format" in (resp.text or "").lower()
+                ):
                     req_body.pop("reasoning_effort", None)
                     req_body.pop("response_format", None)
                     resp = requests.post(f"{GROQ_BASE_URL}/chat/completions", headers=headers, json=req_body, timeout=20)
             except requests.RequestException as exc:
-                SettingsService.mark_groq_key_result(key_entry["id"], ok=False, status_code=504)
+                SettingsService.mark_groq_key_result(key_entry["id"], ok=False, status_code=504, err_detail=str(exc))
                 last_err = f"Gián đoạn kết nối ở {key_entry['label']}: {exc}"
                 continue
 
             if resp.status_code == 429:
-                SettingsService.mark_groq_key_result(key_entry["id"], ok=False, status_code=429)
+                saw_rate_limit = True
+                SettingsService.mark_groq_key_result(key_entry["id"], ok=False, status_code=429, err_detail="429 Rate Limit")
                 last_err = f"{key_entry['label']} tạm chạm hạn mức (429)."
                 continue
             if resp.status_code in (401, 403):
-                SettingsService.mark_groq_key_result(key_entry["id"], ok=False, status_code=resp.status_code)
+                SettingsService.mark_groq_key_result(
+                    key_entry["id"], ok=False, status_code=resp.status_code, err_detail=f"HTTP {resp.status_code}"
+                )
                 last_err = f"{key_entry['label']} bị từ chối ({resp.status_code})."
                 continue
             if resp.status_code != 200:
-                SettingsService.mark_groq_key_result(key_entry["id"], ok=False, status_code=resp.status_code)
+                SettingsService.mark_groq_key_result(
+                    key_entry["id"], ok=False, status_code=resp.status_code, err_detail=resp.text[:120]
+                )
                 last_err = f"Mô hình trả lỗi ({resp.status_code}) ở {key_entry['label']}."
                 continue
 
@@ -360,4 +430,8 @@ class AiService:
                 db.session.rollback()
             return normalized
 
-        return {"ok": False, "error": f"Toàn bộ {len(rotated_keys)} Key Groq đều tạm bận hoặc lỗi ({last_err}). Vui lòng thử lại sau ít giây."}
+        return {
+            "ok": False,
+            "http_status": 429 if saw_rate_limit else 503,
+            "error": f"Toàn bộ {len(rotated_keys)} Key Groq đều tạm bận hoặc lỗi ({last_err}). Vui lòng thử lại sau ít giây.",
+        }

@@ -10,7 +10,9 @@
             <button type="button" class="mini-pill" id="btnLayoutGrid" onclick="setRoadmapLayout('grid')"><i class="bi bi-grid-3x3-gap"></i> Lưới đều</button>
         </div>
         {% if current_user.is_authenticated and current_user.is_admin %}<a href="{{ url_for('manage.index') }}" class="btn-outline"><i class="bi bi-database-fill-gear"></i> Quản lý học liệu</a>{% endif %}
+        {% if features.feat_write %}
         <a href="{{ url_for('practice.write_studio', scope='unmastered') }}" class="btn-primary"><i class="bi bi-vector-pen"></i> Luyện viết</a>
+        {% endif %}
     </div>
 </div>
 
@@ -44,7 +46,11 @@
         </a>
         <div class="course-card-footer">
             <a href="{{ url_for('main.lesson_detail', lesson_id=ls.id) }}" class="btn-card-sub">Chi tiết</a>
+            {% if features.feat_write %}
             <a href="{{ url_for('practice.write_studio', lesson_id=ls.id, scope='unmastered') }}" class="btn-card-write"><i class="bi bi-vector-pen"></i> Viết nét</a>
+            {% elif features.feat_dictation %}
+            <a href="{{ url_for('practice.dictation_studio', lesson_id=ls.id) }}" class="btn-card-write"><i class="bi bi-earbuds"></i> Nghe chép</a>
+            {% endif %}
         </div>
     </article>
     {% endfor %}

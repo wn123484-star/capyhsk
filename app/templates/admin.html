@@ -22,7 +22,6 @@
     <div class="kpi-card"><div class="kpi-icon bg-orange-soft"><i class="bi bi-key-fill"></i></div><div><div class="kpi-val">{{ groq_info.active_count }} / {{ groq_info.total_count }}</div><div class="kpi-lbl">Key Groq đang xoay</div></div></div>
 </section>
 
-<!-- 1. CONG TAC BAT / TAT TINH NANG -->
 <section class="section-block" id="featureToggleSection">
     <div class="studio-card">
         <div class="roadmap-header">
@@ -49,7 +48,6 @@
     </div>
 </section>
 
-<!-- 2. KHO NHIEU GROQ API KEY XOAY VONG (ROUND-ROBIN + FAILOVER) -->
 <section class="section-block" id="groqSection">
     <div class="studio-card">
         <div class="roadmap-header">
@@ -62,7 +60,6 @@
             </span>
         </div>
 
-        <!-- DANH SACH KEY DANG LUU -->
         <div class="key-pool-list" style="margin-top:12px;">
             {% for k in groq_info.pool %}
             <div class="key-pool-row">
@@ -72,15 +69,20 @@
                     <span class="status-pill {{ 'status-locked' if (not k.enabled or k.cooling) else 'status-active' }}" style="margin-left:6px;">
                         {{ 'Đang tắt' if not k.enabled else ('Nghỉ 429' if k.cooling else 'Sẵn sàng') }}
                     </span>
-                    <div class="muted-small" style="margin-top:3px;">Đã chạy: {{ k.uses }} lượt • Lỗi: {{ k.errors }}</div>
+                    <div class="muted-small" style="margin-top:3px;">Đã chạy: {{ k.uses }} lượt • Lỗi: {{ k.errors }}{% if k.last_error %} • {{ k.last_error[:60] }}{% endif %}</div>
                 </div>
                 <div style="display:flex; gap:6px;">
+                    <button type="button" class="icon-circle-btn" onclick="testSingleGroqKey({{ k.id }}, this)" title="Kiểm tra riêng Key này">
+                        <i class="bi bi-heart-pulse-fill text-blue"></i>
+                    </button>
                     <form method="POST" action="{{ url_for('admin.toggle_groq_key', key_id=k.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <button type="submit" class="icon-circle-btn" title="{{ 'Tạm tắt Key' if k.enabled else 'Bật lại Key' }}">
                             <i class="bi {{ 'bi-pause-fill' if k.enabled else 'bi-play-fill text-green' }}"></i>
                         </button>
                     </form>
                     <form method="POST" action="{{ url_for('admin.delete_groq_key', key_id=k.id) }}" onsubmit="return confirm('Xóa {{ k.label }} khỏi kho xoay vòng?');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <button type="submit" class="icon-circle-btn danger-ic" title="Xóa Key"><i class="bi bi-trash3"></i></button>
                     </form>
                 </div>
@@ -90,23 +92,23 @@
             {% endfor %}
         </div>
 
-        <!-- THEM 1 HOAC NHIEU KEY CUNG LUC -->
         <form method="POST" action="{{ url_for('admin.add_groq_keys') }}" class="stack-form" style="margin-top:14px;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="two-col">
                 <label>Thêm Key mới (mỗi dòng 1 Key <code>gsk_...</code> để chạy xoay vòng)
                     <textarea name="groq_api_keys_bulk" id="groqKeyInput" rows="2" placeholder="gsk_key_1...&#10;gsk_key_2..."></textarea>
                 </label>
-                <label>Nhãn gợi nhớ (tùy chọn)
-                    <input type="text" name="key_label" placeholder="VD: Gmail Phụ">
-                    <button type="submit" class="btn-outline" style="margin-top:8px;"><i class="bi bi-plus-circle"></i> Thêm vào kho Key</button>
-                </label>
+                <div style="display:flex; flex-direction:column; gap:8px;">
+                    <label>Nhãn gợi nhớ (tùy chọn)
+                        <input type="text" name="key_label" placeholder="VD: Gmail Phụ">
+                    </label>
+                    <button type="submit" class="btn-outline"><i class="bi bi-plus-circle"></i> Thêm vào kho Key</button>
+                </div>
             </div>
         </form>
 
         <hr class="soft-hr">
 
-        <!-- CHON MO HINH, HAN MUC & KIEM TRA -->
         <form method="POST" action="{{ url_for('admin.save_groq_settings') }}" class="stack-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="two-col" style="align-items:end;">
@@ -139,6 +141,7 @@
 
         {% if kpis.ai_cache_count > 0 %}
         <form method="POST" action="{{ url_for('admin.clear_groq_cache') }}" style="margin-top:10px;" onsubmit="return confirm('Xóa toàn bộ bộ nhớ đệm AI?');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit" class="link-xs-btn"><i class="bi bi-eraser"></i> Xóa {{ kpis.ai_cache_count }} câu trong bộ nhớ đệm AI</button>
         </form>
         {% endif %}
@@ -147,7 +150,6 @@
     </div>
 </section>
 
-<!-- 3. QUAN LY TAI KHOAN -->
 <section class="section-block">
     <h3><i class="bi bi-people-fill text-blue"></i> Danh sách tài khoản ({{ total_filtered }})</h3>
     <form method="GET" action="{{ url_for('admin.dashboard') }}" class="filter-bar-card admin-filter-bar" style="margin-top:10px;">
@@ -196,13 +198,13 @@
                             <div class="table-actions">
                                 <a href="{{ url_for('admin.user_detail', user_id=u.id) }}" class="icon-circle-btn" title="Xem tiến độ"><i class="bi bi-graph-up"></i></a>
                                 {% if u.id != current_user.id %}
-                                <form method="POST" action="{{ url_for('admin.toggle_role', user_id=u.id) }}"><button type="submit" class="icon-circle-btn" title="Đổi quyền"><i class="bi bi-person-up"></i></button></form>
-                                <form method="POST" action="{{ url_for('admin.toggle_active', user_id=u.id) }}"><button type="submit" class="icon-circle-btn" title="{{ 'Khóa' if u.is_active else 'Mở' }}"><i class="bi {{ 'bi-lock-fill' if u.is_active else 'bi-unlock-fill' }}"></i></button></form>
+                                <form method="POST" action="{{ url_for('admin.toggle_role', user_id=u.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn" title="Đổi quyền"><i class="bi bi-person-up"></i></button></form>
+                                <form method="POST" action="{{ url_for('admin.toggle_active', user_id=u.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn" title="{{ 'Khóa' if u.is_active else 'Mở' }}"><i class="bi {{ 'bi-lock-fill' if u.is_active else 'bi-unlock-fill' }}"></i></button></form>
                                 <button type="button" class="icon-circle-btn" onclick="openResetPwModal({{ u.id }}, {{ u.email | tojson }})" title="Đổi mật khẩu"><i class="bi bi-key"></i></button>
                                 {% if u.has_google %}
-                                <form method="POST" action="{{ url_for('admin.admin_unlink_google', user_id=u.id) }}" onsubmit="return confirm('Gỡ Google cho {{ u.email }}?');"><button type="submit" class="icon-circle-btn" title="Gỡ Google"><i class="bi bi-google"></i></button></form>
+                                <form method="POST" action="{{ url_for('admin.admin_unlink_google', user_id=u.id) }}" onsubmit="return confirm('Gỡ Google cho {{ u.email }}?');"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn" title="Gỡ Google"><i class="bi bi-google"></i></button></form>
                                 {% endif %}
-                                <form method="POST" action="{{ url_for('admin.delete_user', user_id=u.id) }}" onsubmit="return confirm('Xóa tài khoản {{ u.email }}?');"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa"><i class="bi bi-trash3"></i></button></form>
+                                <form method="POST" action="{{ url_for('admin.delete_user', user_id=u.id) }}" onsubmit="return confirm('Xóa tài khoản {{ u.email }}?');"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa"><i class="bi bi-trash3"></i></button></form>
                                 {% endif %}
                             </div>
                         </td>
@@ -222,7 +224,6 @@
     {% endif %}
 </section>
 
-<!-- 4. HOP THU PHAN HOI -->
 <section class="section-block" id="feedbackSection">
     <div class="roadmap-header">
         <div class="roadmap-title-wrap"><h3><i class="bi bi-chat-square-text-fill text-orange"></i> Hộp thư Phản hồi</h3><span class="count-chip">{{ feedbacks|length }}</span></div>
@@ -251,6 +252,7 @@
                 {% endif %}
             {% endif %}
             <form method="POST" action="{{ url_for('admin.reply_feedback', fb_id=fb.id) }}" class="reply-inline-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <select name="status" style="width:auto; margin-top:0;"><option value="reviewing" {% if fb.status == 'reviewing' %}selected{% endif %}>Đang xem</option><option value="resolved" {% if fb.status == 'resolved' %}selected{% endif %}>Hoàn thành</option></select>
                 <input type="text" name="admin_reply" value="{{ fb.admin_reply or '' }}" placeholder="Trả lời học viên..." style="margin-top:0;">
                 <button type="submit" class="btn-primary-sm">Gửi</button>
@@ -263,7 +265,6 @@
     {% endif %}
 </section>
 
-<!-- 5. NHAT KY QUAN TRI -->
 <section class="section-block">
     <h3><i class="bi bi-journal-code text-purple"></i> Nhật ký Quản trị</h3>
     <div class="table-card" style="margin-top:10px;">
@@ -288,11 +289,11 @@
     </div>
 </section>
 
-<!-- MODALS -->
 <div class="modal-backdrop" id="sendNotifModal">
     <div class="modal-box">
         <div class="modal-head"><h3><i class="bi bi-megaphone-fill text-orange"></i> Soạn Thông Báo</h3><button type="button" onclick="closeModal('sendNotifModal')"><i class="bi bi-x-lg"></i></button></div>
         <form method="POST" action="{{ url_for('admin.send_notification') }}" enctype="multipart/form-data" class="stack-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <label>Người nhận<select name="target_user"><option value="all">Toàn bộ học viên</option>{% for u in all_active_users %}<option value="{{ u.id }}">{{ u.full_name }} ({{ u.email }})</option>{% endfor %}</select></label>
             <label>Tiêu đề *<input type="text" name="title" required></label>
             <label>Nội dung *<textarea name="content" rows="4" required></textarea></label>
@@ -307,6 +308,7 @@
     <div class="modal-box">
         <div class="modal-head"><h3><i class="bi bi-person-plus-fill"></i> Tạo tài khoản</h3><button type="button" onclick="closeModal('createUserModal')"><i class="bi bi-x-lg"></i></button></div>
         <form method="POST" action="{{ url_for('admin.create_user') }}" class="stack-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <label>Họ và tên<input type="text" name="full_name" required></label>
             <label>Email<input type="email" name="email" required></label>
             <div class="two-col"><label>Mật khẩu<input type="password" name="password" minlength="6" required></label><label>Vai trò<select name="role"><option value="member">Học viên</option><option value="admin">Admin</option></select></label></div>
@@ -320,6 +322,7 @@
         <div class="modal-head"><h3><i class="bi bi-key-fill"></i> Đặt lại mật khẩu</h3><button type="button" onclick="closeModal('resetPwModal')"><i class="bi bi-x-lg"></i></button></div>
         <p class="muted-text" id="resetPwTargetLabel"></p>
         <form method="POST" id="resetPwForm" class="stack-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <label>Mật khẩu mới (tối thiểu 6 ký tự)<input type="password" name="new_password" minlength="6" required></label>
             <button type="submit" class="btn-primary full-width">Xác nhận</button>
         </form>
@@ -329,28 +332,54 @@
 
 {% block extra_scripts %}
 <script>
+async function testSingleGroqKey(keyId, btn) {
+    const box = document.getElementById("groqActionResult");
+    if (btn) btn.disabled = true;
+    box.innerHTML = `<div class="muted-small"><i class="bi bi-hourglass-split"></i> Đang kiểm tra kết nối Key #${keyId}...</div>`;
+    try {
+        const { data } = await apiFetchJson(`/admin/api/groq/keys/${keyId}/test`, { method: "POST" });
+        if (!data.ok) {
+            box.innerHTML = `<div class="preview-error-card">${escapeHtml(data.message || data.error || "Key không phản hồi.")}</div>`;
+            return;
+        }
+        box.innerHTML = `<div class="preview-ok-head text-green"><i class="bi bi-check-circle-fill"></i> ${escapeHtml(data.message)}</div>`;
+    } catch (err) {
+        box.innerHTML = `<div class="preview-error-card">Lỗi kết nối: ${escapeHtml(err && err.message ? err.message : err)}</div>`;
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
 async function scanGroqModels() {
     const btn = document.getElementById("scanGroqBtn");
     const box = document.getElementById("groqActionResult");
-    const keyVal = (document.getElementById("groqKeyInput").value || "").trim();
+    const keyInput = document.getElementById("groqKeyInput");
+    const keyVal = (keyInput ? keyInput.value : "").trim();
     if (btn) btn.disabled = true;
     box.innerHTML = `<div class="muted-small"><i class="bi bi-hourglass-split"></i> Đang quét mô hình khả dụng từ Groq...</div>`;
     try {
-        const res = await fetch("/admin/api/groq/discover-models", {
+        const { data } = await apiFetchJson("/admin/api/groq/discover-models", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ api_key: keyVal })
         });
-        const data = await res.json();
-        if (!data.ok) { box.innerHTML = `<div class="preview-error-card">${data.message || "Không quét được mô hình."}</div>`; return; }
+        if (!data.ok) {
+            box.innerHTML = `<div class="preview-error-card">${escapeHtml(data.message || data.error || "Không quét được mô hình.")}</div>`;
+            return;
+        }
         const sel = document.getElementById("groqModelSelect");
         sel.innerHTML = (data.models || []).map(m =>
-            `<option value="${m.id}" ${m.id === data.selected_model ? "selected" : ""}>${m.id} — ${m.note}</option>`
+            `<option value="${escapeHtml(m.id)}" ${m.id === data.selected_model ? "selected" : ""}>${escapeHtml(m.id)} — ${escapeHtml(m.note)}</option>`
         ).join("");
-        box.innerHTML = `<div class="preview-ok-head text-green"><i class="bi bi-check-circle-fill"></i> ${data.message}</div>`;
+        box.innerHTML = `<div class="preview-ok-head text-green"><i class="bi bi-check-circle-fill"></i> ${escapeHtml(data.message)}</div>`;
+        if (data.added_keys > 0) {
+            if (keyInput) keyInput.value = "";
+            setTimeout(() => location.reload(), 900);
+        }
     } catch (err) {
-        box.innerHTML = `<div class="preview-error-card">Lỗi kết nối: ${err}</div>`;
-    } finally { if (btn) btn.disabled = false; }
+        box.innerHTML = `<div class="preview-error-card">Lỗi kết nối: ${escapeHtml(err && err.message ? err.message : err)}</div>`;
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 
 async function testGroqGrade() {
@@ -359,27 +388,30 @@ async function testGroqGrade() {
     if (btn) btn.disabled = true;
     box.innerHTML = `<div class="muted-small"><i class="bi bi-hourglass-split"></i> Đang chấm thử câu “我喜欢去图书馆看书。” qua kho Key xoay vòng...</div>`;
     try {
-        const res = await fetch("/admin/api/groq/test-grade", {
+        const { data } = await apiFetchJson("/admin/api/groq/test-grade", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ target: "图书馆", sentence: "我喜欢去图书馆看书。" })
         });
-        const data = await res.json();
-        if (!data.ok) { box.innerHTML = `<div class="preview-error-card">${data.error || "Chấm thử thất bại."}</div>`; return; }
+        if (!data.ok) {
+            box.innerHTML = `<div class="preview-error-card">${escapeHtml(data.error || data.message || "Chấm thử thất bại.")}</div>`;
+            return;
+        }
         const s = data.subscores || {};
         box.innerHTML = `
             <div class="ai-grade-card">
                 <div class="ai-grade-head">
-                    <strong class="text-green">✅ ${data.score}/100 (${data.verdict}) • Qua ${data.key_label || "Groq"}</strong>
-                    <span class="muted-small">${data.model} • ${data.tokens_used} token</span>
+                    <strong class="text-green">✅ ${escapeHtml(data.score)}/100 (${escapeHtml(data.verdict)}) • Qua ${escapeHtml(data.key_label || "Groq")}</strong>
+                    <span class="muted-small">${escapeHtml(data.model)} • ${escapeHtml(data.tokens_used)} token</span>
                 </div>
-                <div class="muted-small" style="margin-top:4px;">Từ: ${s.word_usage}/30 • Ngữ pháp: ${s.grammar}/35 • Chính tả: ${s.spelling}/20 • Tự nhiên: ${s.naturalness}/15</div>
-                <div style="margin-top:6px; font-size:0.88rem;">${data.feedback_vi}</div>
+                <div class="muted-small" style="margin-top:4px;">Từ: ${escapeHtml(s.word_usage)}/30 • Ngữ pháp: ${escapeHtml(s.grammar)}/35 • Chính tả: ${escapeHtml(s.spelling)}/20 • Tự nhiên: ${escapeHtml(s.naturalness)}/15</div>
+                <div style="margin-top:6px; font-size:0.88rem;">${escapeHtml(data.feedback_vi)}</div>
             </div>
         `;
     } catch (err) {
-        box.innerHTML = `<div class="preview-error-card">Lỗi kết nối: ${err}</div>`;
-    } finally { if (btn) btn.disabled = false; }
+        box.innerHTML = `<div class="preview-error-card">Lỗi kết nối: ${escapeHtml(err && err.message ? err.message : err)}</div>`;
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 </script>
 {% endblock %}

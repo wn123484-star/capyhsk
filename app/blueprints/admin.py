@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import datetime
 import math
 from pathlib import Path
 import sqlite3
@@ -16,6 +16,7 @@ from app.services.audit_service import AuditService
 from app.services.settings_service import SettingsService, FEATURE_META
 from app.services.ai_service import AiService
 from app.utils.decorators import admin_required
+from app.utils.time_utils import utc_now_naive, vn_today
 from app.utils.uploads import save_uploaded_file, delete_uploaded_file
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -67,7 +68,7 @@ def dashboard():
 
     today_sessions = (
         db.session.query(func.coalesce(func.sum(DailyActivity.words_practiced), 0))
-        .filter(DailyActivity.study_date == date.today())
+        .filter(DailyActivity.study_date == vn_today())
         .scalar()
         or 0
     )
@@ -84,19 +85,20 @@ def dashboard():
     }
 
     now_ts = int(time.time())
-    raw_pool = SettingsService.get_groq_key_pool()
+    key_rows = SettingsService.list_groq_keys()
     masked_pool = [
         {
-            "id": item["id"],
-            "label": item["label"],
-            "masked": SettingsService.mask_secret(item["key"]),
-            "enabled": item["enabled"],
-            "uses": item["uses"],
-            "errors": item["errors"],
-            "cooling": int(item.get("cooldown_until") or 0) > now_ts,
-            "last_status": item.get("last_status", "ready"),
+            "id": row.id,
+            "label": row.label,
+            "masked": SettingsService.mask_secret(row.api_key),
+            "enabled": bool(row.is_enabled),
+            "uses": int(row.uses_count or 0),
+            "errors": int(row.errors_count or 0),
+            "cooling": int(row.cooldown_until or 0) > now_ts,
+            "last_status": row.last_status or "ready",
+            "last_error": row.last_error or "",
         }
-        for item in raw_pool
+        for row in key_rows
     ]
     groq_info = {
         "active_count": sum(1 for x in masked_pool if x["enabled"]),
@@ -170,7 +172,7 @@ def save_groq_settings():
         detail=f"Hạn mức {daily_limit}/ngày" + (f" • Thêm +{added} Key" if added else ""),
     )
     db.session.commit()
-    flash(f"Đã lưu cấu hình Groq AI!" + (f" Đã thêm {added} API Key vào kho xoay vòng." if added else ""), "success")
+    flash("Đã lưu cấu hình Groq AI!" + (f" Đã thêm {added} API Key vào kho xoay vòng." if added else ""), "success")
     return redirect(url_for("admin.dashboard") + "#groqSection")
 
 
@@ -189,26 +191,34 @@ def add_groq_keys():
     return redirect(url_for("admin.dashboard") + "#groqSection")
 
 
-@admin_bp.route("/settings/groq/keys/<key_id>/toggle", methods=["POST"])
+@admin_bp.route("/settings/groq/keys/<int:key_id>/toggle", methods=["POST"])
 @login_required
 @admin_required
-def toggle_groq_key(key_id: str):
+def toggle_groq_key(key_id: int):
     ok, msg = SettingsService.toggle_groq_key(key_id)
     if ok:
-        AuditService.log(current_user, "TOGGLE_GROQ_KEY", target=key_id, detail=msg, commit=True)
+        AuditService.log(current_user, "TOGGLE_GROQ_KEY", target=f"Key#{key_id}", detail=msg, commit=True)
     flash(msg, "info" if ok else "warning")
     return redirect(url_for("admin.dashboard") + "#groqSection")
 
 
-@admin_bp.route("/settings/groq/keys/<key_id>/delete", methods=["POST"])
+@admin_bp.route("/settings/groq/keys/<int:key_id>/delete", methods=["POST"])
 @login_required
 @admin_required
-def delete_groq_key(key_id: str):
+def delete_groq_key(key_id: int):
     ok, msg = SettingsService.delete_groq_key(key_id)
     if ok:
-        AuditService.log(current_user, "DELETE_GROQ_KEY", target=key_id, detail=msg, commit=True)
+        AuditService.log(current_user, "DELETE_GROQ_KEY", target=f"Key#{key_id}", detail=msg, commit=True)
     flash(msg, "info" if ok else "warning")
     return redirect(url_for("admin.dashboard") + "#groqSection")
+
+
+@admin_bp.route("/api/groq/keys/<int:key_id>/test", methods=["POST"])
+@login_required
+@admin_required
+def api_test_single_groq_key(key_id: int):
+    ok, msg = AiService.test_single_key(key_id)
+    return jsonify({"ok": ok, "message": msg}), (200 if ok else 503)
 
 
 @admin_bp.route("/settings/groq/clear-cache", methods=["POST"])
@@ -228,12 +238,24 @@ def clear_groq_cache():
 def api_discover_groq_models():
     payload = request.get_json(silent=True) or {}
     inline_keys = str(payload.get("api_key") or "").strip()
+    added = 0
     if inline_keys:
-        SettingsService.add_groq_keys(inline_keys)
+        added, _ = SettingsService.add_groq_keys(inline_keys)
     ok, models, msg = AiService.discover_available_models()
     if ok:
         AuditService.log(current_user, "SCAN_GROQ_MODELS", target=f"{len(models)} mô hình", detail=msg[:300], commit=True)
-    return jsonify({"ok": ok, "models": models, "selected_model": SettingsService.get_groq_model(), "message": msg}), (200 if ok else 400)
+    return (
+        jsonify(
+            {
+                "ok": ok,
+                "models": models,
+                "selected_model": SettingsService.get_groq_model(),
+                "added_keys": added,
+                "message": msg,
+            }
+        ),
+        (200 if ok else 503),
+    )
 
 
 @admin_bp.route("/api/groq/test-grade", methods=["POST"])
@@ -252,7 +274,8 @@ def api_test_groq_grade():
         is_admin_test=True,
         bypass_cache=True,
     )
-    return jsonify(res), (200 if res.get("ok") else 400)
+    status = 200 if res.get("ok") else int(res.get("http_status") or 503)
+    return jsonify(res), status
 
 
 @admin_bp.route("/users/<int:user_id>")
@@ -260,7 +283,7 @@ def api_test_groq_grade():
 @admin_required
 def user_detail(user_id: int):
     target = db.get_or_404(User, user_id)
-    today = date.today()
+    today = vn_today()
     stats = StudyService.get_dashboard_stats(target)
     cal = StudyService.get_monthly_calendar(target, today.year, today.month)
     recent_logs = PracticeLog.query.filter_by(user_id=target.id).order_by(PracticeLog.created_at.desc()).limit(25).all()
@@ -466,7 +489,7 @@ def reply_feedback(fb_id: int):
     fb.status = status
     if reply_text:
         fb.admin_reply = reply_text
-        fb.replied_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        fb.replied_at = utc_now_naive()
 
     db.session.add(
         Notification(

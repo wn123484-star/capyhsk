@@ -7,6 +7,7 @@
         <h1><i class="bi bi-earbuds text-orange"></i> Nghe Chép Chính Tả</h1>
     </div>
     <form method="GET" action="{{ url_for('practice.dictation_studio') }}" class="inline-select-form">
+        <input type="hidden" name="level" id="dictFilterLevel" value="{{ initial_level }}">
         <select name="lesson_id" onchange="this.form.submit()" aria-label="Chọn bài học">
             <option value="">Tất cả bài học</option>
             {% for ls in lessons_all %}
@@ -22,7 +23,6 @@
     </form>
 </div>
 
-<!-- CHON CAP DO (CO SO DEM THUC TE) & KIEU TRA LOI -->
 <div class="dictation-config-bar">
     <div class="mode-pill-tabs" style="margin-bottom:0;">
         <button type="button" class="mini-pill" data-lvl="words" onclick="setDictLevel('words', this)">
@@ -45,6 +45,7 @@
             <option value="20">20 câu</option>
             <option value="0">Tất cả</option>
         </select>
+        <button type="button" class="mini-pill" onclick="startDictSession(null)" title="Trộn bộ câu mới"><i class="bi bi-shuffle"></i></button>
     </div>
 </div>
 
@@ -52,7 +53,6 @@
     <div class="session-progress-fill" id="dictProgressFill" style="width: 0%"></div>
 </div>
 
-<!-- TRANG THAI TRONG TACH RIENG (KHONG BAO GIO GHI DE WORKSPACE) -->
 <div class="studio-card portrait-focus-card" id="dictEmptyState" style="display:none;">
     <div class="empty-state-hero" style="margin:0; padding:28px 16px;">
         <div class="empty-visual"><i class="bi bi-earbuds"></i></div>
@@ -144,16 +144,27 @@ function cleanHanzi(str) {
     return (str || "").replace(/[。，！？、；：“”‘’（）().,!?;:\s]/g, "");
 }
 
+function smartPickPool(rawPool, limit) {
+    const arr = rawPool.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    arr.sort((a, b) => ((b.wrong_count || 0) - (a.wrong_count || 0)) || ((a.mastery_level || 0) - (b.mastery_level || 0)));
+    return (limit > 0 && arr.length > limit) ? arr.slice(0, limit) : arr;
+}
+
 function syncDictCounts() {
     document.getElementById("cntWords").textContent = (DICT_PACK.words || []).length;
     document.getElementById("cntSentences").textContent = (DICT_PACK.sentences || []).length;
     document.getElementById("cntDialogues").textContent = (DICT_PACK.dialogues || []).length;
-    // Tu dong chon cap do co du lieu neu cap mac dinh trong
     if (!(DICT_PACK[dictLevel] || []).length) {
         if ((DICT_PACK.sentences || []).length) dictLevel = "sentences";
         else if ((DICT_PACK.words || []).length) dictLevel = "words";
         else if ((DICT_PACK.dialogues || []).length) dictLevel = "dialogues";
     }
+    const lvlInp = document.getElementById("dictFilterLevel");
+    if (lvlInp) lvlInp.value = dictLevel;
     document.querySelectorAll("[data-lvl]").forEach(b => b.classList.toggle("active", b.getAttribute("data-lvl") === dictLevel));
 }
 
@@ -176,6 +187,8 @@ function toggleDictAutoPlay() {
 
 function setDictLevel(lvl, btn) {
     dictLevel = lvl;
+    const lvlInp = document.getElementById("dictFilterLevel");
+    if (lvlInp) lvlInp.value = lvl;
     document.querySelectorAll("[data-lvl]").forEach(b => b.classList.remove("active"));
     if (btn) btn.classList.add("active");
     startDictSession(null);
@@ -193,12 +206,8 @@ function startDictSession(customList) {
     if (customList) {
         queue = customList;
     } else {
-        let pool = (DICT_PACK[dictLevel] || []).slice();
         const limit = parseInt(document.getElementById("dictSessionSize").value || "10", 10);
-        if (limit > 0 && pool.length > limit) {
-            pool = pool.slice(0, limit);
-        }
-        queue = pool;
+        queue = smartPickPool(DICT_PACK[dictLevel] || [], limit);
     }
     idx = 0;
     sessionStats = { total: queue.length, correctFirstTry: 0, wrongItems: [], triedCurrent: false };
@@ -298,10 +307,10 @@ function nextDictHint() {
     document.getElementById("dictHintBtn").innerHTML = `<i class="bi bi-lightbulb-fill"></i> ${hintStage}/3`;
     const stack = document.getElementById("dictHintsStack");
     const parts = [];
-    if (hintStage >= 1 && item.meaning_vi) parts.push(`<div class="hint-chip"><strong>Nghĩa:</strong> ${item.meaning_vi}</div>`);
+    if (hintStage >= 1 && item.meaning_vi) parts.push(`<div class="hint-chip"><strong>Nghĩa:</strong> ${escapeHtml(item.meaning_vi)}</div>`);
     if (hintStage >= 2) {
         const slots = Array.from(cleanHanzi(item.text_zh)).map(() => "▢").join(" ");
-        parts.push(`<div class="hint-chip"><strong>Pinyin:</strong> <span style="color:var(--orange);">${item.pinyin || "..."}</span> • <span class="muted-small">${slots}</span></div>`);
+        parts.push(`<div class="hint-chip"><strong>Pinyin:</strong> <span style="color:var(--orange);">${escapeHtml(item.pinyin || "...")}</span> • <span class="muted-small">${slots}</span></div>`);
     }
     if (hintStage >= 3) {
         const clean = Array.from(cleanHanzi(item.text_zh));
@@ -309,7 +318,7 @@ function nextDictHint() {
         const curArr = Array.from(curVal);
         let revealPos = curArr.findIndex((c, i) => clean[i] !== c);
         if (revealPos === -1) revealPos = Math.min(curArr.length, clean.length - 1);
-        parts.push(`<div class="hint-chip"><strong>Chữ gợi ý:</strong> <span class="manage-zh" style="font-size:1.1rem; font-weight:700;">${clean.slice(0, Math.max(1, revealPos + 1)).join("")}...</span></div>`);
+        parts.push(`<div class="hint-chip"><strong>Chữ gợi ý:</strong> <span class="manage-zh" style="font-size:1.1rem; font-weight:700;">${escapeHtml(clean.slice(0, Math.max(1, revealPos + 1)).join(""))}...</span></div>`);
     }
     stack.innerHTML = parts.join("");
 }
@@ -320,9 +329,9 @@ function revealDictAnswer() {
     const box = document.getElementById("dictResultBox");
     box.style.display = "block";
     box.innerHTML = `
-        <div class="manage-zh" style="font-size:1.35rem; font-weight:700;">${item.text_zh}</div>
-        <div style="color:var(--orange); font-weight:700;">${item.pinyin}</div>
-        <div class="muted-text">${item.meaning_vi}</div>
+        <div class="manage-zh" style="font-size:1.35rem; font-weight:700;">${escapeHtml(item.text_zh)}</div>
+        <div style="color:var(--orange); font-weight:700;">${escapeHtml(item.pinyin)}</div>
+        <div class="muted-text">${escapeHtml(item.meaning_vi)}</div>
     `;
     sessionStats.triedCurrent = true;
 }
@@ -345,30 +354,30 @@ function checkDictAnswer() {
     } else {
         const uNorm = cleanHanzi(rawUser), tNorm = cleanHanzi(item.text_zh);
         isCorrect = uNorm === tNorm;
-        const uArr = Array.from(uNorm);
         diffHtml = isCorrect
             ? `<strong class="text-green"><i class="bi bi-check-circle-fill"></i> Chính xác 100%!</strong>`
-            : `Đối chiếu: <span class="diff-zh">${Array.from(tNorm).map((ch, i) => `<span class="${uArr[i] === ch ? 'char-ok' : 'char-miss'}">${ch}</span>`).join("")}</span>`;
+            : `Đối chiếu: <span class="diff-zh">${lcsDiffHtml(uNorm, tNorm)}</span>`;
     }
 
     box.style.display = "block";
     box.innerHTML = `
         <div style="margin-bottom:6px;">${diffHtml}</div>
-        <div class="manage-zh" style="font-size:1.25rem; font-weight:700;">${item.text_zh}</div>
-        <div style="color:var(--orange); font-weight:700; font-size:0.88rem;">${item.pinyin}</div>
-        <div class="muted-text" style="font-size:0.85rem;">${item.meaning_vi}</div>
+        <div class="manage-zh" style="font-size:1.25rem; font-weight:700;">${escapeHtml(item.text_zh)}</div>
+        <div style="color:var(--orange); font-weight:700; font-size:0.88rem;">${escapeHtml(item.pinyin)}</div>
+        <div class="muted-text" style="font-size:0.85rem;">${escapeHtml(item.meaning_vi)}</div>
         ${!isCorrect ? `<button type="button" class="btn-outline-sm" style="margin-top:8px;" onclick="retryCurrentDict()"><i class="bi bi-arrow-counterclockwise"></i> Chép lại</button>` : ""}
     `;
 
+    const extraMeta = item.word_id > 0 ? null : { lesson_id: item.lesson_id, item_label: `Bài khóa: ${item.text_zh}` };
     if (isCorrect) {
         playTone("complete");
         if (!sessionStats.triedCurrent) sessionStats.correctFirstTry += 1;
         if (dictAutoPlay || isAutoSpeakEnabled()) playDictAudio();
-        if (item.word_id > 0) recordPracticeProgress(item.word_id, "dictation", hintStage === 0 ? 100 : 85, hintStage === 0 ? 4 : 3);
+        recordPracticeProgress(item.word_id, "dictation", hintStage === 0 ? 100 : 85, hintStage === 0 ? 4 : 3, extraMeta);
     } else {
         playTone("wrong");
         if (!sessionStats.wrongItems.includes(item)) sessionStats.wrongItems.push(item);
-        if (item.word_id > 0) recordPracticeProgress(item.word_id, "dictation", 45, 1);
+        recordPracticeProgress(item.word_id, "dictation", 45, 1, extraMeta);
     }
     sessionStats.triedCurrent = true;
 }
@@ -414,8 +423,6 @@ async function bookmarkCurrentDict() {
 
 const answerInp = document.getElementById("dictAnswerInput");
 if (answerInp) {
-    answerInp.addEventListener("focus", () => document.getElementById("dictAudioHero").classList.add("compact-kb"));
-    answerInp.addEventListener("blur", () => setTimeout(() => document.getElementById("dictAudioHero").classList.remove("compact-kb"), 200));
     answerInp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); checkDictAnswer(); } });
 }
 

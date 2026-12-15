@@ -13,6 +13,7 @@
     <div class="studio-card">
         <h3><i class="bi bi-send-fill text-green"></i> Gửi phản hồi mới</h3>
         <form method="POST" action="{{ url_for('community.submit_feedback') }}" enctype="multipart/form-data" class="stack-form" style="margin-top:12px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="two-col">
                 <label>Nhóm vấn đề
                     <select name="category">

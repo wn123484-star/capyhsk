@@ -1589,7 +1589,7 @@ body.hide-hanzi .hanzi-node:hover { filter: none; opacity: 1; }
     .ai-rubric-grid { grid-template-columns: repeat(2, 1fr); }
 }
 /* PATCH 11: ANTI-OVERFLOW MOBILE TOPBAR, ICON-FIRST BUTTONS & GROQ KEY POOL */
-html, body { max-width: 100%; overflow-x: hidden; }
+html, body { max-width: 100%; overflow-x: clip; }
 .topbar { padding: 0 14px; gap: 8px; }
 .topbar-left, .topbar-right { min-width: 0; gap: 8px; }
 .brand-logo { white-space: nowrap; flex-shrink: 0; }
@@ -1631,4 +1631,19 @@ html, body { max-width: 100%; overflow-x: hidden; }
     display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
     padding: 10px 13px; border-radius: 12px;
     background: var(--surface-soft); border: 1px solid var(--border);
+}
+.mizige-stage { touch-action: none; user-select: none; -webkit-user-select: none; }
+.mobile-logout-row { display: none; margin-top: 8px; }
+
+@media (max-width: 768px) {
+    .main-area { padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); }
+    .notif-popover {
+        position: fixed !important;
+        top: 64px !important;
+        left: 10px !important;
+        right: 10px !important;
+        width: auto !important;
+        max-width: none !important;
+    }
+    .mobile-logout-row { display: flex; }
 }

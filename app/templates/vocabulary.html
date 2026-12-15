@@ -4,7 +4,6 @@
 {% block content %}
 <div class="page-header-row">
         <div><h1>Kho từ vựng ({{ total_words }} từ)</h1><p class="muted-text">Tra cứu, nghe phát âm chuẩn và ôn tập theo bài.</p></div>
-    === END_CODE
     <div class="header-action-group">
         {% if features.feat_worksheet %}
         <a href="{{ url_for('main.vocabulary_worksheet', scope=scope, lesson_id=selected_lesson) }}" class="btn-outline" target="_blank"><i class="bi bi-printer-fill"></i> In phiếu viết A4</a>
@@ -51,7 +50,7 @@
             {% endif %}
             {% if can_edit %}
             <button type="button" class="icon-circle-btn" onclick='openEditWordModal({{ {"id": w.id, "hanzi": w.hanzi, "pinyin": w.pinyin, "meaning_vi": w.meaning_vi, "pos": w.pos, "components": w.components or "", "usage_note": w.usage_note or "", "example_zh": w.example_zh, "example_pinyin": w.example_pinyin, "example_vi": w.example_vi, "writing_tip": w.writing_tip or ""} | tojson }})'><i class="bi bi-pencil-square"></i></button>
-            <form method="POST" action="{{ url_for('main.delete_word', word_id=w.id) }}" onsubmit="return confirm('Xóa từ {{ w.hanzi }}?');" style="display:inline;"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
+            <form method="POST" action="{{ url_for('main.delete_word', word_id=w.id) }}" onsubmit="return confirm('Xóa từ {{ w.hanzi }}?');" style="display:inline;"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
             {% endif %}
         </div>
     </div>

@@ -5,6 +5,7 @@
             <button type="button" onclick="closeModal('editWordModal')"><i class="bi bi-x-lg"></i></button>
         </div>
         <form method="POST" id="editWordForm" class="stack-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="two-col">
                 <label>Chữ Hán *<input type="text" name="hanzi" id="ewHanzi" required></label>
                 <label>Pinyin *<input type="text" name="pinyin" id="ewPinyin" required></label>

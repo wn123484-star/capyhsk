@@ -1,11 +1,8 @@
-from datetime import datetime, date, timedelta, timezone
+from datetime import datetime, date, timedelta
 from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
 from app.extensions import db
-
-
-def _utc_now_naive() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+from app.utils.time_utils import utc_now_naive, vn_today
 
 
 class User(UserMixin, db.Model):
@@ -33,7 +30,7 @@ class User(UserMixin, db.Model):
     hanzi_size = db.Column(db.String(16), nullable=False, default="normal")
     last_study_date = db.Column(db.Date, nullable=True)
     last_login_at = db.Column(db.DateTime, nullable=True)
-    created_at = db.Column(db.DateTime, default=_utc_now_naive)
+    created_at = db.Column(db.DateTime, default=utc_now_naive)
 
     progresses = db.relationship("UserWordProgress", backref="user", lazy="dynamic", cascade="all, delete-orphan")
     activities = db.relationship("DailyActivity", backref="user", lazy="dynamic", cascade="all, delete-orphan")
@@ -60,7 +57,7 @@ class User(UserMixin, db.Model):
     def active_streak(self) -> int:
         if not self.last_study_date:
             return 0
-        today = date.today()
+        today = vn_today()
         if self.last_study_date >= today - timedelta(days=1):
             return int(self.streak_days or 0)
         return 0
@@ -79,7 +76,7 @@ class User(UserMixin, db.Model):
         return "".join(parts[:2]) or "U"
 
     def touch_streak(self, today: date | None = None) -> None:
-        today = today or date.today()
+        today = today or vn_today()
         if self.last_study_date == today:
             return
         if self.last_study_date == today - timedelta(days=1):

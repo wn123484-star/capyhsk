@@ -3,7 +3,7 @@ import csv
 import io
 import json
 import random
-from datetime import datetime, date, timedelta, timezone
+from datetime import date, timedelta
 from sqlalchemy import func, or_
 from app.extensions import db
 from app.models.user import User
@@ -17,10 +17,7 @@ from app.models.curriculum import (
     DailyActivity,
 )
 from app.models.community import PracticeLog, ExamAttempt
-
-
-def _utc_now_naive() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+from app.utils.time_utils import utc_now_naive, vn_today
 
 
 def _normalize_objectives(raw) -> str:
@@ -103,6 +100,33 @@ def _flatten_dialogues(entry: dict) -> list[dict]:
     return lines
 
 
+def _apply_srs_step(prog: UserWordProgress, clean_score: int, quality: int, now_utc) -> None:
+    prog.practice_count = (prog.practice_count or 0) + 1
+    prog.write_accuracy = max(prog.write_accuracy or 0, clean_score)
+    prog.last_practiced_at = now_utc
+
+    ef = float(prog.ease_factor or 2.5)
+    if quality == 1:
+        prog.mastery_level = max(0, (prog.mastery_level or 0) - 1)
+        prog.wrong_count = (prog.wrong_count or 0) + 1
+        prog.interval_days = 0
+        prog.next_review_at = now_utc + timedelta(minutes=15)
+        prog.status = "learning"
+    else:
+        prog.mastery_level = min(5, (prog.mastery_level or 0) + (1 if quality >= 3 else 0))
+        if (prog.interval_days or 0) == 0:
+            prog.interval_days = 1 if quality <= 3 else 3
+        elif prog.interval_days == 1:
+            prog.interval_days = 3 if quality == 2 else 6
+        else:
+            mult = 1.2 if quality == 2 else (ef if quality == 3 else ef * 1.25)
+            prog.interval_days = max(1, round(prog.interval_days * mult))
+        ef = max(1.3, ef + (0.1 - (4 - quality) * 0.14))
+        prog.ease_factor = round(ef, 2)
+        prog.next_review_at = now_utc + timedelta(days=prog.interval_days)
+        prog.status = "mastered" if prog.mastery_level >= 2 or (clean_score >= 90 and prog.practice_count >= 2) else "learning"
+
+
 class StudyService:
     @staticmethod
     def is_admin(user: User | None) -> bool:
@@ -167,7 +191,7 @@ class StudyService:
             return words
 
         pmap = StudyService.get_user_progress_map(user_id)
-        now_naive = _utc_now_naive()
+        now_naive = utc_now_naive()
 
         if scope == "bookmarked":
             return [w for w in words if pmap.get(w.id) and pmap[w.id].is_bookmarked]
@@ -175,7 +199,13 @@ class StudyService:
             return [w for w in words if pmap.get(w.id) and pmap[w.id].status == "mastered"]
         if scope == "unmastered":
             unmastered = [w for w in words if not (pmap.get(w.id) and pmap[w.id].status == "mastered")]
-            unmastered.sort(key=lambda w: (-(pmap[w.id].wrong_count if w.id in pmap else 0), pmap[w.id].mastery_level if w.id in pmap else -1, w.id))
+            unmastered.sort(
+                key=lambda w: (
+                    -(pmap[w.id].wrong_count if w.id in pmap else 0),
+                    pmap[w.id].mastery_level if w.id in pmap else -1,
+                    w.id,
+                )
+            )
             return unmastered
         if scope == "due":
             result = []
@@ -192,7 +222,7 @@ class StudyService:
 
     @staticmethod
     def perform_daily_checkin(user: User) -> dict:
-        today = date.today()
+        today = vn_today()
         act = DailyActivity.query.filter_by(user_id=user.id, study_date=today).first()
         if act and act.checked_in:
             return {
@@ -210,7 +240,7 @@ class StudyService:
             db.session.add(act)
 
         act.checked_in = True
-        act.checked_in_at = _utc_now_naive()
+        act.checked_in_at = utc_now_naive()
         user.touch_streak(today)
 
         coins_delta = 10
@@ -379,7 +409,10 @@ class StudyService:
 
         for w in words:
             lnum = w.lesson.lesson_number if w.lesson else 0
-            bm = bool(pmap[w.id].is_bookmarked) if w.id in pmap else False
+            p = pmap.get(w.id)
+            bm = bool(p.is_bookmarked) if p else False
+            mlvl = int(p.mastery_level or 0) if p else 0
+            wcnt = int(p.wrong_count or 0) if p else 0
             word_items.append(
                 {
                     "word_id": w.id,
@@ -392,6 +425,8 @@ class StudyService:
                     "example_zh": w.example_zh or "",
                     "example_vi": w.example_vi or "",
                     "is_bookmarked": bm,
+                    "mastery_level": mlvl,
+                    "wrong_count": wcnt,
                     "chunks": list(w.hanzi),
                 }
             )
@@ -407,6 +442,8 @@ class StudyService:
                         "pinyin": w.example_pinyin or w.pinyin,
                         "meaning_vi": w.example_vi or w.meaning_vi,
                         "is_bookmarked": bm,
+                        "mastery_level": mlvl,
+                        "wrong_count": wcnt,
                         "chunks": _chunk_sentence(ex),
                     }
                 )
@@ -436,6 +473,8 @@ class StudyService:
                 "pinyin": d.line_pinyin or "",
                 "meaning_vi": d.line_vi or "",
                 "is_bookmarked": False,
+                "mastery_level": 0,
+                "wrong_count": 0,
                 "chunks": _chunk_sentence(d.line_zh),
             }
             dialogue_items.append(item)
@@ -473,11 +512,20 @@ class StudyService:
         random.shuffle(shuffled)
         questions: list[dict] = []
 
-        for w in shuffled[:listen_n]:
-            others = [x for x in words if x.id != w.id]
-            distractors = random.sample(others, min(3, len(others)))
-            opts = [w.meaning_vi] + [d.meaning_vi for d in distractors]
+        def _pick_unique_opts(correct_val: str, pool_vals: list[str]) -> list[str]:
+            seen = {correct_val}
+            uniq = []
+            for v in pool_vals:
+                if v and v not in seen:
+                    seen.add(v)
+                    uniq.append(v)
+            random.shuffle(uniq)
+            opts = [correct_val] + uniq[:3]
             random.shuffle(opts)
+            return opts
+
+        for w in shuffled[:listen_n]:
+            opts = _pick_unique_opts(w.meaning_vi, [x.meaning_vi for x in words if x.id != w.id])
             questions.append(
                 {
                     "section": "Nghe hiểu",
@@ -494,10 +542,7 @@ class StudyService:
 
         read_pool = shuffled[listen_n : listen_n + read_n] or shuffled[:read_n]
         for w in read_pool:
-            others = [x for x in words if x.id != w.id]
-            distractors = random.sample(others, min(3, len(others)))
-            opts = [w.hanzi] + [d.hanzi for d in distractors]
-            random.shuffle(opts)
+            opts = _pick_unique_opts(w.hanzi, [x.hanzi for x in words if x.id != w.id])
             prompt = f"Chọn chữ Hán đúng nghĩa: “{w.meaning_vi}” ({w.pinyin})"
             if w.example_zh and w.hanzi in w.example_zh:
                 prompt = f"Điền từ phù hợp vào câu: {w.example_zh.replace(w.hanzi, '（  ）', 1)} — {w.example_vi or w.meaning_vi}"
@@ -540,52 +585,85 @@ class StudyService:
         duration_seconds: int,
         items: list[dict],
     ) -> dict:
-        total = len(items)
-        if total == 0:
+        if not isinstance(items, list) or len(items) == 0:
             return {"ok": False, "error": "Bài thi không có câu hỏi."}
+        if len(items) > 30:
+            items = items[:30]
+
+        valid_lesson_id = None
+        if lesson_id:
+            ls = db.session.get(Lesson, int(lesson_id))
+            if ls and StudyService.can_access_lesson(user, ls):
+                valid_lesson_id = ls.id
 
         correct = 0
         cleaned_details = []
+        now_utc = utc_now_naive()
+        pmap = StudyService.get_user_progress_map(user.id)
+
         for it in items:
+            if not isinstance(it, dict):
+                continue
+            try:
+                wid = int(it.get("word_id") or 0)
+            except (TypeError, ValueError):
+                wid = 0
+            q_type = str(it.get("type") or "").strip().lower()
+            word = db.session.get(VocabWord, wid) if wid > 0 else None
+            if not word or not StudyService.can_access_word(user, word):
+                continue
+
+            expected = word.meaning_vi.strip() if q_type == "listen" else word.hanzi.strip()
             user_ans = str(it.get("user_answer") or "").strip()
-            expected = str(it.get("answer") or "").strip()
-            is_ok = user_ans == expected and bool(expected)
+            is_ok = bool(expected) and user_ans == expected
             if is_ok:
                 correct += 1
+
+            prog = pmap.get(word.id)
+            if not prog:
+                prog = UserWordProgress(user_id=user.id, word_id=word.id, status="learning")
+                db.session.add(prog)
+                pmap[word.id] = prog
+            _apply_srs_step(prog, 100 if is_ok else 35, 3 if is_ok else 1, now_utc)
+
             cleaned_details.append(
                 {
-                    "section": str(it.get("section") or ""),
-                    "type": str(it.get("type") or ""),
-                    "word_id": int(it.get("word_id") or 0),
-                    "prompt": str(it.get("prompt") or ""),
-                    "hanzi_hint": str(it.get("hanzi_hint") or ""),
-                    "pinyin": str(it.get("pinyin") or ""),
+                    "section": str(it.get("section") or ("Nghe hiểu" if q_type == "listen" else ("Đọc hiểu" if q_type == "read" else "Viết Hán tự")))[:60],
+                    "type": q_type[:20],
+                    "word_id": word.id,
+                    "prompt": str(it.get("prompt") or word.hanzi)[:260],
+                    "hanzi_hint": word.hanzi,
+                    "pinyin": word.pinyin,
                     "answer": expected,
-                    "user_answer": user_ans,
+                    "user_answer": user_ans[:160],
                     "is_correct": is_ok,
                 }
             )
 
+        total = len(cleaned_details)
+        if total == 0:
+            return {"ok": False, "error": "Không có câu hỏi hợp lệ trong dữ liệu bài thi."}
+
         score_pct = round((correct / total) * 100)
         attempt = ExamAttempt(
             user_id=user.id,
-            lesson_id=lesson_id,
+            lesson_id=valid_lesson_id,
             title=str(title or "Kiểm tra tổng hợp HSK 3")[:200],
             total_questions=total,
             correct_count=correct,
             score_pct=score_pct,
-            duration_seconds=max(1, int(duration_seconds or 1)),
+            duration_seconds=min(7200, max(1, int(duration_seconds or 1))),
             details_json=json.dumps(cleaned_details, ensure_ascii=False),
         )
         db.session.add(attempt)
 
-        xp_delta = max(10, correct * 6)
-        coins_delta = max(5, correct * 2)
+        xp_delta = min(150, max(10, correct * 6))
+        coins_delta = min(60, max(5, correct * 2))
+        today = vn_today()
         user.xp = (user.xp or 0) + xp_delta
         user.coins = (user.coins or 0) + coins_delta
-        user.touch_streak()
+        user.touch_streak(today)
 
-        today = date.today()
         act = DailyActivity.query.filter_by(user_id=user.id, study_date=today).first()
         if not act:
             act = DailyActivity(user_id=user.id, study_date=today)
@@ -598,9 +676,9 @@ class StudyService:
         db.session.add(
             PracticeLog(
                 user_id=user.id,
-                lesson_id=lesson_id,
+                lesson_id=valid_lesson_id,
                 mode="exam",
-                item_label=f"{attempt.title} ({correct}/{total})",
+                item_label=f"{attempt.title} ({correct}/{total})"[:250],
                 score=score_pct,
                 is_correct=score_pct >= 60,
                 xp_earned=xp_delta,
@@ -620,7 +698,7 @@ class StudyService:
 
     @staticmethod
     def get_monthly_calendar(user: User, year: int, month: int) -> dict:
-        today = date.today()
+        today = vn_today()
         year = min(2099, max(2020, int(year)))
         month = min(12, max(1, int(month)))
         first_day = date(year, month, 1)
@@ -756,7 +834,7 @@ class StudyService:
         total_words = len(scoped_words)
 
         progress_map = StudyService.get_user_progress_map(user_id)
-        now_naive = _utc_now_naive()
+        now_naive = utc_now_naive()
         mastered_count = learning_count = due_count = bookmarked_count = 0
         words_by_lesson: dict[int, list[VocabWord]] = {}
 
@@ -780,7 +858,7 @@ class StudyService:
                 due_count += 1
 
         percent = round((mastered_count / total_words) * 100) if total_words > 0 else 0
-        today = date.today()
+        today = vn_today()
         monday = today - timedelta(days=today.weekday())
         active_dates: set[date] = set()
         today_practiced = 0
@@ -871,39 +949,15 @@ class StudyService:
         else:
             quality = min(4, max(1, int(quality)))
 
-        prog.practice_count = (prog.practice_count or 0) + 1
-        prog.write_accuracy = max(prog.write_accuracy or 0, clean_score)
-        now = _utc_now_naive()
-        prog.last_practiced_at = now
-
-        ef = float(prog.ease_factor or 2.5)
-        if quality == 1:
-            prog.mastery_level = max(0, (prog.mastery_level or 0) - 1)
-            prog.wrong_count = (prog.wrong_count or 0) + 1
-            prog.interval_days = 0
-            prog.next_review_at = now + timedelta(minutes=15)
-            prog.status = "learning"
-        else:
-            prog.mastery_level = min(5, (prog.mastery_level or 0) + (1 if quality >= 3 else 0))
-            if (prog.interval_days or 0) == 0:
-                prog.interval_days = 1 if quality <= 3 else 3
-            elif prog.interval_days == 1:
-                prog.interval_days = 3 if quality == 2 else 6
-            else:
-                mult = 1.2 if quality == 2 else (ef if quality == 3 else ef * 1.25)
-                prog.interval_days = max(1, round(prog.interval_days * mult))
-            ef = max(1.3, ef + (0.1 - (4 - quality) * 0.14))
-            prog.ease_factor = round(ef, 2)
-            prog.next_review_at = now + timedelta(days=prog.interval_days)
-            prog.status = "mastered" if prog.mastery_level >= 2 or (clean_score >= 90 and prog.practice_count >= 2) else "learning"
+        _apply_srs_step(prog, clean_score, quality, utc_now_naive())
 
         coins_delta = 1 if quality == 1 else (5 if mode in ("write", "dictation", "ai_sentence") else (4 if mode in ("game", "listen") else 3))
         xp_delta = 4 if quality == 1 else (15 if mode in ("write", "dictation", "ai_sentence") else (12 if mode in ("game", "listen") else 10))
+        today = vn_today()
         user.coins = (user.coins or 0) + coins_delta
         user.xp = (user.xp or 0) + xp_delta
-        user.touch_streak()
+        user.touch_streak(today)
 
-        today = date.today()
         act = DailyActivity.query.filter_by(user_id=user.id, study_date=today).first()
         if not act:
             act = DailyActivity(user_id=user.id, study_date=today)
@@ -916,7 +970,7 @@ class StudyService:
         act.coins_earned = (act.coins_earned or 0) + coins_delta
         act.xp_earned = (act.xp_earned or 0) + xp_delta
 
-        label = (custom_label or f"{word.hanzi} ({word.pinyin}) — {word.meaning_vi}")[:160]
+        label = (custom_label or f"{word.hanzi} ({word.pinyin}) — {word.meaning_vi}")[:250]
         db.session.add(
             PracticeLog(
                 user_id=user.id,
@@ -951,6 +1005,76 @@ class StudyService:
         }
 
     @staticmethod
+    def record_lesson_practice(
+        user: User,
+        lesson_id: int | None,
+        mode: str,
+        score: int = 100,
+        quality: int | None = None,
+        item_label: str = "",
+    ) -> dict:
+        valid_lid = None
+        if lesson_id:
+            ls = db.session.get(Lesson, int(lesson_id))
+            if not ls or not StudyService.can_access_lesson(user, ls):
+                return {"ok": False, "error": "Không tìm thấy bài học hợp lệ."}
+            valid_lid = ls.id
+
+        clean_score = min(100, max(0, int(score)))
+        if quality is None:
+            quality = 4 if clean_score >= 90 else (3 if clean_score >= 75 else (2 if clean_score >= 60 else 1))
+        else:
+            quality = min(4, max(1, int(quality)))
+
+        coins_delta = 1 if quality == 1 else (5 if mode in ("dictation", "write") else 3)
+        xp_delta = 4 if quality == 1 else (14 if mode in ("dictation", "write") else 10)
+        today = vn_today()
+        user.coins = (user.coins or 0) + coins_delta
+        user.xp = (user.xp or 0) + xp_delta
+        user.touch_streak(today)
+
+        act = DailyActivity.query.filter_by(user_id=user.id, study_date=today).first()
+        if not act:
+            act = DailyActivity(user_id=user.id, study_date=today)
+            db.session.add(act)
+        act.words_practiced = (act.words_practiced or 0) + 1
+        if mode in ("write", "dictation"):
+            act.writing_sessions = (act.writing_sessions or 0) + 1
+        if quality >= 3:
+            act.correct_answers = (act.correct_answers or 0) + 1
+        act.coins_earned = (act.coins_earned or 0) + coins_delta
+        act.xp_earned = (act.xp_earned or 0) + xp_delta
+
+        db.session.add(
+            PracticeLog(
+                user_id=user.id,
+                word_id=None,
+                lesson_id=valid_lid,
+                mode=str(mode or "dictation")[:30],
+                item_label=(item_label or "Luyện bài khóa hội thoại")[:250],
+                score=clean_score,
+                is_correct=(quality >= 2),
+                xp_earned=xp_delta,
+                coins_earned=coins_delta,
+            )
+        )
+        db.session.commit()
+        goal = user.daily_goal or 15
+        return {
+            "ok": True,
+            "coins": user.coins,
+            "xp": user.xp,
+            "level": user.level,
+            "level_progress": user.level_progress,
+            "streak": user.active_streak,
+            "today_practiced": act.words_practiced,
+            "daily_goal": goal,
+            "goal_pct": min(100, round((act.words_practiced / goal) * 100)),
+            "coins_delta": coins_delta,
+            "xp_delta": xp_delta,
+        }
+
+    @staticmethod
     def toggle_bookmark(user: User, word_id: int) -> dict:
         word = db.session.get(VocabWord, word_id)
         if not word or not StudyService.can_access_word(user, word):
@@ -971,7 +1095,7 @@ class StudyService:
 
     @staticmethod
     def get_analytics(user: User | None) -> dict:
-        today = date.today()
+        today = vn_today()
         days = [today - timedelta(days=i) for i in range(6, -1, -1)]
         day_map = {d: {"label": d.strftime("%d/%m"), "words": 0, "writes": 0, "xp": 0} for d in days}
 
@@ -1491,4 +1615,4 @@ class StudyService:
                     "dialogue_sections": list(sec_map.values()),
                 }
             )
-        return {"exported_at": _utc_now_naive().isoformat(), "lessons": out}
+        return {"exported_at": utc_now_naive().isoformat(), "lessons": out}

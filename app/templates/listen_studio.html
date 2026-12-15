@@ -4,11 +4,11 @@
 {% block content %}
 <div class="compact-focus-header">
     <div>
-        <h1><i class="bi bi-headphones text-blue"></i> Luyện Nghe</h1>
-        <p class="muted-text hide-sm">Đài phát rảnh tay • Phản xạ • Hội thoại</p>
-    </div>
-=== END_CODE
-    <form method="GET" action="{{ url_for('practice.listen_studio') }}" class="inline-select-form">
+            <h1><i class="bi bi-headphones text-blue"></i> Luyện Nghe</h1>
+            <p class="muted-text hide-sm">Đài phát rảnh tay • Phản xạ • Hội thoại</p>
+        </div>
+        <form method="GET" action="{{ url_for('practice.listen_studio') }}" class="inline-select-form">
+            <input type="hidden" name="tab" id="listenFilterTab" value="{{ initial_tab }}">
         <select name="lesson_id" onchange="this.form.submit()">
             <option value="">Tất cả bài học</option>
             {% for ls in lessons_all %}
@@ -81,9 +81,11 @@
                 <i class="bi bi-play-fill"></i> <span>Phát tự động</span>
             </button>
             <button type="button" class="thumb-btn" onclick="radioStep(1)" title="Câu tiếp"><i class="bi bi-skip-forward-fill"></i></button>
+            {% if features.feat_dictation %}
             <a href="{{ url_for('practice.dictation_studio', lesson_id=selected_lesson) }}" class="thumb-btn" title="Chuyển sang Nghe chép">
                 <i class="bi bi-pencil-square"></i>
             </a>
+            {% endif %}
         </div>
     </div>
 </section>
@@ -111,6 +113,8 @@ let radioRunToken = 0;
 
 function switchListenTab(tab, btn) {
     stopRadio();
+    const tabInp = document.getElementById("listenFilterTab");
+    if (tabInp) tabInp.value = tab;
     document.querySelectorAll("#listenModeTabs .l-tab").forEach(b => b.classList.remove("active"));
     if (btn) btn.classList.add("active");
     document.querySelectorAll(".listen-pane").forEach(p => p.classList.remove("active"));
@@ -321,9 +325,9 @@ function nextListenQuestion() {
             document.getElementById("lqRevealBox").innerHTML = `
                 <div class="sentence-hint-box" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
                     <div>
-                        <strong class="manage-zh" style="font-size:1.25rem;">${lqCur.text_zh}</strong>
-                        <span style="color:var(--orange); font-weight:700; margin-left:6px;">${lqCur.pinyin}</span> — <strong>${lqCur.meaning_vi}</strong>
-                        ${lqCur.example_zh ? `<div class="muted-small manage-zh" style="margin-top:4px;">${lqCur.example_zh}</div>` : ""}
+                        <strong class="manage-zh" style="font-size:1.25rem;">${escapeHtml(lqCur.text_zh)}</strong>
+                        <span style="color:var(--orange); font-weight:700; margin-left:6px;">${escapeHtml(lqCur.pinyin)}</span> — <strong>${escapeHtml(lqCur.meaning_vi)}</strong>
+                        ${lqCur.example_zh ? `<div class="muted-small manage-zh" style="margin-top:4px;">${escapeHtml(lqCur.example_zh)}</div>` : ""}
                     </div>
                     <button type="button" class="btn-primary-sm" onclick="nextListenQuestion()">Câu tiếp →</button>
                 </div>

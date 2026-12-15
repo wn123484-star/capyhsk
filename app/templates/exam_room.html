@@ -77,11 +77,10 @@ function renderExam() {
             return `
                 <article class="studio-card exam-q-card">
                     <div class="lesson-hero-tags"><span class="lesson-num-chip">Câu ${idx + 1}</span><span class="cat-mini-tag">${q.section}</span></div>
-                    <p style="margin:6px 0 10px; font-weight:700;">${q.prompt}</p>
-                                        <button type="button" class="btn-outline-sm" style="margin-bottom:12px;" onclick='speakChinese(${JSON.stringify(q.audio_text)})'><i class="bi bi-volume-up-fill"></i> Nghe phát âm</button>
-                    === END_CODE
+                    <p style="margin:6px 0 10px; font-weight:700;">${escapeHtml(q.prompt)}</p>
+                    <button type="button" class="btn-outline-sm" style="margin-bottom:12px;" onclick='speakChinese(${JSON.stringify(q.audio_text)})'><i class="bi bi-volume-up-fill"></i> Nghe phát âm</button>
                     <div class="game-options">
-                        ${q.options.map((opt, oi) => `<button type="button" class="game-opt-btn exam-opt" data-q="${idx}" onclick="pickExamOpt(${idx}, ${oi}, this)">${opt}</button>`).join("")}
+                        ${q.options.map((opt, oi) => `<button type="button" class="game-opt-btn exam-opt" data-q="${idx}" onclick="pickExamOpt(${idx}, ${oi}, this)">${escapeHtml(opt)}</button>`).join("")}
                     </div>
                 </article>
             `;
@@ -119,14 +118,18 @@ async function submitMockExam() {
     clearInterval(examTimerId);
     const btn = document.getElementById("submitExamBtn");
     if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Đang chấm điểm...'; }
-    const items = EXAM_QUESTIONS.map((q, idx) => ({ ...q, user_answer: userAnswers[idx] || "" }));
+    const items = EXAM_QUESTIONS.map((q, idx) => ({
+        word_id: q.word_id,
+        type: q.type,
+        section: q.section,
+        prompt: q.prompt,
+        user_answer: userAnswers[idx] || ""
+    }));
     try {
-        const res = await fetch("/api/exam/submit", {
+        const { data } = await apiFetchJson("/api/exam/submit", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ title: EXAM_TITLE, lesson_id: EXAM_LESSON_ID, duration_seconds: elapsedSec, items })
         });
-        const data = await res.json();
         if (data.ok && data.attempt_id) {
             window.location.href = `/practice/exam/${data.attempt_id}`;
         } else {

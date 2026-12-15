@@ -3,6 +3,7 @@ from flask import Blueprint, render_template, request, redirect, url_for, flash,
 from flask_login import login_required, current_user
 from app.extensions import db
 from app.models.user import User
+from app.models.curriculum import Lesson
 from app.models.community import Feedback, Notification
 from app.services.study_service import StudyService
 from app.utils.uploads import save_uploaded_file, resolve_uploaded_file
@@ -29,7 +30,12 @@ def submit_feedback():
     category = (request.form.get("category") or "content_error").strip()
     subject = (request.form.get("subject") or "").strip()
     message = (request.form.get("message") or "").strip()
-    lesson_id = request.form.get("lesson_id", type=int) or None
+    raw_lesson_id = request.form.get("lesson_id", type=int) or None
+    lesson_id = None
+    if raw_lesson_id:
+        ls = db.session.get(Lesson, raw_lesson_id)
+        if ls and StudyService.can_access_lesson(current_user, ls):
+            lesson_id = ls.id
 
     if not subject or not message:
         flash("Vui lòng nhập tiêu đề và nội dung phản hồi.", "danger")

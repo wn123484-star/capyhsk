@@ -7,6 +7,7 @@ from sqlalchemy.engine import Engine
 from werkzeug.middleware.proxy_fix import ProxyFix
 from app.config import Config
 from app.extensions import db, login_manager, oauth
+from app.utils.decorators import is_api_request
 
 PUBLIC_ENDPOINTS = {
     "auth.login",
@@ -121,6 +122,7 @@ def _ensure_admin_account(app: Flask) -> None:
 
 
 def _get_csrf_token() -> str:
+    session.permanent = True
     token = session.get("_csrf_token")
     if not token:
         token = secrets.token_urlsafe(32)
@@ -130,7 +132,7 @@ def _get_csrf_token() -> str:
 
 def _register_error_handlers(app: Flask) -> None:
     def _respond(status_code: int, title: str, message: str, icon: str, hint: str):
-        if request.path.startswith("/api/"):
+        if is_api_request():
             return jsonify({"ok": False, "code": status_code, "error": title, "message": message}), status_code
         return render_template("errors/error.html", code=status_code, title=title, message=message, icon=icon, hint=hint), status_code
 
@@ -139,7 +141,7 @@ def _register_error_handlers(app: Flask) -> None:
         return _respond(
             400,
             "Yêu cầu không hợp lệ hoặc phiên đã hết hạn",
-            "Mã bảo mật phiên làm việc không khớp hoặc dữ liệu gửi lên bị thiếu.",
+            "Mã bảo mật phiên làm việc (CSRF) không khớp hoặc dữ liệu gửi lên bị thiếu. Hãy tải lại trang rồi thử lại.",
             "bi-shield-exclamation",
             "Hãy tải lại trang rồi thực hiện lại thao tác vừa rồi.",
         )
@@ -190,9 +192,6 @@ def _register_error_handlers(app: Flask) -> None:
 def create_app(config_class=Config) -> Flask:
     app = Flask(__name__)
     app.config.from_object(config_class)
-    app.config["JSON_AS_ASCII"] = False
-    if hasattr(app, "json"):
-        app.json.ensure_ascii = False
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     db.init_app(app)
@@ -226,7 +225,13 @@ def create_app(config_class=Config) -> Flask:
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             expected = session.get("_csrf_token")
             sent = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
+            if not sent and request.is_json:
+                json_body = request.get_json(silent=True)
+                if isinstance(json_body, dict):
+                    sent = json_body.get("csrf_token")
             if not expected or not sent or not secrets.compare_digest(str(expected), str(sent)):
+                reason = "missing_session_token" if not expected else ("missing_sent_token" if not sent else "mismatch")
+                app.logger.warning("CSRF 400 on %s %s (%s)", request.method, request.path, reason)
                 abort(400)
 
         endpoint = request.endpoint or ""
@@ -234,7 +239,7 @@ def create_app(config_class=Config) -> Flask:
             return None
 
         if not current_user.is_authenticated and SettingsService.is_feature_enabled("require_login"):
-            if request.path.startswith("/api/"):
+            if is_api_request():
                 return jsonify({"ok": False, "error": "Vui lòng đăng nhập để sử dụng tính năng này."}), 401
             next_path = request.full_path.rstrip("?")
             return redirect(url_for("auth.login", next=next_path))
@@ -275,7 +280,11 @@ def create_app(config_class=Config) -> Flask:
         favicon_file = mascot_file
         if (static_root / "icons/brand/favicon.ico").exists():
             favicon_file = "icons/brand/favicon.ico"
-        elif (static_root / "icons/brand/favicon.svg").exists() and mascot_file and (static_root / mascot_file).stat().st_size > 400_000:
+        elif (
+            (static_root / "icons/brand/favicon.svg").exists()
+            and mascot_file
+            and (static_root / mascot_file).stat().st_size > 400_000
+        ):
             favicon_file = "icons/brand/favicon.svg"
 
         favicon_mime = "image/svg+xml"

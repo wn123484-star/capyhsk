@@ -37,6 +37,17 @@ def _serialize_words(words, user_id: int | None) -> list[dict]:
     ]
 
 
+def _prune_tts_cache(cache_dir: Path, max_files: int = 1500) -> None:
+    try:
+        files = list(cache_dir.glob("*.mp3"))
+        if len(files) > max_files:
+            files.sort(key=lambda p: p.stat().st_mtime)
+            for old in files[: len(files) - max_files + 100]:
+                old.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 @practice_bp.route("/api/tts")
 def api_google_tts():
     text = (request.args.get("text") or "").strip()
@@ -65,6 +76,7 @@ def api_google_tts():
             )
             if resp.status_code == 200 and len(resp.content) > 128:
                 mp3_path.write_bytes(resp.content)
+                _prune_tts_cache(cache_dir)
             else:
                 return jsonify({"ok": False, "fallback": True}), 503
         except requests.RequestException:
@@ -142,18 +154,20 @@ def api_ai_grade_sentence():
     sentence = str(payload.get("sentence") or "").strip()
 
     word = None
-    if word_id:
+    if word_id is not None and str(word_id).strip() != "":
         try:
             word = db.session.get(VocabWord, int(word_id))
         except (TypeError, ValueError):
             word = None
         if not word or not StudyService.can_access_word(current_user, word):
             return jsonify({"ok": False, "error": "Không tìm thấy từ vựng hợp lệ."}), 404
+    elif not current_user.is_admin:
+        return jsonify({"ok": False, "error": "Thiếu mã từ vựng mục tiêu (word_id)."}), 400
 
     target_hanzi = word.hanzi if word else str(payload.get("target_hanzi") or "").strip()
     target_pinyin = word.pinyin if word else str(payload.get("target_pinyin") or "").strip()
     target_meaning = word.meaning_vi if word else str(payload.get("target_meaning") or "").strip()
-    grammar_focus = (word.lesson.grammar_focus if (word and word.lesson) else "")
+    grammar_focus = word.lesson.grammar_focus if (word and word.lesson) else ""
 
     res = AiService.grade_sentence(
         user=current_user,
@@ -167,17 +181,19 @@ def api_ai_grade_sentence():
     if res.get("ok") and word:
         score = int(res.get("score") or 0)
         quality = 4 if score >= 90 else (3 if score >= 75 else (2 if score >= 60 else 1))
+        corr = str(res.get("corrected_zh") or "").strip()
+        summary_label = f"AI ({word.hanzi}): {sentence[:75]}" + (f" → {corr[:75]}" if corr and corr != sentence else "")
         prog = StudyService.record_word_practice(
             current_user,
             word.id,
             mode="ai_sentence",
             score=score,
             quality=quality,
-            custom_label=f"AI đặt câu ({word.hanzi}): {sentence[:90]}",
+            custom_label=summary_label,
         )
         res["progress"] = prog
 
-    status_code = 200 if res.get("ok") or res.get("precheck") else 400
+    status_code = 200 if (res.get("ok") or res.get("precheck")) else int(res.get("http_status") or 503)
     return jsonify(res), status_code
 
 
@@ -188,14 +204,24 @@ def sentence_practice():
     mode = request.args.get("mode", "scramble")
     user = current_user if current_user.is_authenticated else None
     is_adm = StudyService.is_admin(user)
-    words = StudyService.get_visible_words(user.id if user else None, lesson_id=lesson_id, scope="all", include_hidden=is_adm)
     lessons_all = StudyService.get_visible_lessons(user)
+    vis_ids = {ls.id for ls in lessons_all}
 
+    if lesson_id and lesson_id not in vis_ids:
+        return render_template(
+            "sentence_practice.html",
+            exercises_json={"scramble": [], "fill": []},
+            lessons_all=lessons_all,
+            selected_lesson=lesson_id,
+            initial_mode=mode,
+        )
+
+    words = StudyService.get_visible_words(user.id if user else None, lesson_id=lesson_id, scope="all", include_hidden=is_adm)
     grammar_q = GrammarPoint.query
     if lesson_id:
         grammar_q = grammar_q.filter_by(lesson_id=lesson_id)
-    elif lessons_all:
-        grammar_q = grammar_q.filter(GrammarPoint.lesson_id.in_([ls.id for ls in lessons_all]))
+    elif vis_ids:
+        grammar_q = grammar_q.filter(GrammarPoint.lesson_id.in_(list(vis_ids)))
     else:
         grammar_q = grammar_q.filter(False)
 
@@ -216,14 +242,16 @@ def exam_room():
     count = request.args.get("count", type=int) or 12
     user = current_user if current_user.is_authenticated else None
     lessons_all = StudyService.get_visible_lessons(user)
-    questions = StudyService.build_mock_exam(user, lesson_id=lesson_id, count=count)
-    selected_ls = db.session.get(Lesson, lesson_id) if lesson_id else None
+    vis_ids = {ls.id for ls in lessons_all}
+
+    selected_ls = db.session.get(Lesson, lesson_id) if (lesson_id and lesson_id in vis_ids) else None
+    questions = StudyService.build_mock_exam(user, lesson_id=selected_ls.id if selected_ls else None, count=count) if (not lesson_id or selected_ls) else []
     exam_title = f"Kiểm tra Bài {selected_ls.lesson_number}: {selected_ls.title_vi}" if selected_ls else "Kiểm tra tổng hợp HSK 3"
     return render_template(
         "exam_room.html",
         questions_json=questions,
         lessons_all=lessons_all,
-        selected_lesson=lesson_id,
+        selected_lesson=selected_ls.id if selected_ls else None,
         selected_count=count,
         exam_title=exam_title,
     )
@@ -234,11 +262,18 @@ def exam_room():
 @feature_required("feat_exam")
 def api_submit_exam():
     payload = request.get_json(silent=True) or {}
+    try:
+        raw_lid = payload.get("lesson_id")
+        lid = int(raw_lid) if (raw_lid is not None and str(raw_lid).strip() != "") else None
+        dur = int(payload.get("duration_seconds") or 1)
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Tham số bài thi không hợp lệ."}), 400
+
     res = StudyService.save_exam_attempt(
         user=current_user,
         title=payload.get("title") or "Kiểm tra tổng hợp HSK 3",
-        lesson_id=payload.get("lesson_id") or None,
-        duration_seconds=payload.get("duration_seconds") or 1,
+        lesson_id=lid,
+        duration_seconds=dur,
         items=payload.get("items") or [],
     )
     if not res.get("ok"):
@@ -324,21 +359,39 @@ def api_record_progress():
         return jsonify({"ok": True, "guest": True, "message": "Đăng nhập để lưu XP, Streak & SRS lâu dài."})
 
     payload = request.get_json(silent=True) or {}
-    word_id = payload.get("word_id")
-    mode = payload.get("mode", "write")
-    score = payload.get("score", 100)
-    quality = payload.get("quality")
-    if not word_id:
-        return jsonify({"ok": False, "error": "Thiếu word_id"}), 400
+    mode = str(payload.get("mode") or "write").strip()[:30]
+    try:
+        word_id = int(payload.get("word_id") or 0)
+        score = int(payload.get("score") if payload.get("score") is not None else 100)
+        raw_q = payload.get("quality")
+        quality = int(raw_q) if raw_q is not None else None
+        raw_lid = payload.get("lesson_id")
+        lesson_id = int(raw_lid) if (raw_lid is not None and str(raw_lid).strip() != "") else None
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "Tham số tiến độ không hợp lệ."}), 400
 
-    res = StudyService.record_word_practice(
-        current_user,
-        int(word_id),
-        mode=mode,
-        score=int(score),
-        quality=int(quality) if quality is not None else None,
-    )
-    return jsonify(res)
+    if word_id > 0:
+        res = StudyService.record_word_practice(
+            current_user,
+            word_id,
+            mode=mode,
+            score=score,
+            quality=quality,
+        )
+        return jsonify(res), (200 if res.get("ok") else 400)
+
+    if lesson_id or payload.get("item_label"):
+        res = StudyService.record_lesson_practice(
+            current_user,
+            lesson_id=lesson_id,
+            mode=mode,
+            score=score,
+            quality=quality,
+            item_label=str(payload.get("item_label") or "").strip(),
+        )
+        return jsonify(res), (200 if res.get("ok") else 400)
+
+    return jsonify({"ok": False, "error": "Thiếu word_id hoặc lesson_id."}), 400
 
 
 @practice_bp.route("/api/words/<int:word_id>/bookmark", methods=["POST"])

@@ -18,6 +18,7 @@ from app.models.community import (
     AdminAuditLog,
     SystemSetting,
     AiGradeCache,
+    GroqApiKey,
 )
 
 __all__ = [
@@ -38,4 +39,5 @@ __all__ = [
     "AdminAuditLog",
     "SystemSetting",
     "AiGradeCache",
+    "GroqApiKey",
 ]

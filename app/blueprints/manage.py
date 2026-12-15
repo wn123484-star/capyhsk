@@ -87,6 +87,7 @@ def delete_course(course_id: int):
     course = db.get_or_404(Course, course_id)
     title = course.title
     db.session.delete(course)
+    AuditService.log(current_user, "DELETE_COURSE", target=title, detail=f"Mã: {course.code}")
     db.session.commit()
     flash(f"Đã xóa khóa học '{title}'.", "info")
     return redirect(url_for("manage.index"))
@@ -388,6 +389,8 @@ def delete_material(mid: int):
 def delete_lesson(lesson_id: int):
     ls = db.get_or_404(Lesson, lesson_id)
     num = ls.lesson_number
+    for mat in ls.materials.all():
+        delete_uploaded_file(mat.file_path)
     db.session.delete(ls)
     AuditService.log(current_user, "DELETE_LESSON", target=f"Bài {num}", detail=ls.title_vi)
     db.session.commit()

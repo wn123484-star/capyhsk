@@ -20,6 +20,7 @@
 <section class="studio-card" style="margin-bottom:18px;">
     <h3><i class="bi bi-stars text-orange"></i> Mục tiêu bài học &amp; Ghi chú văn hóa</h3>
     <form method="POST" action="{{ url_for('manage.update_lesson_rich_meta', lesson_id=lesson.id) }}" class="stack-form" style="margin-top:10px;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="two-col">
             <label>Mục tiêu bài học (mỗi dòng 1 mục tiêu)
                 <textarea name="objectives" rows="3" placeholder="Nắm vững câu chữ 把...">{{ lesson.objectives_list | join('\n') }}</textarea>
@@ -42,6 +43,7 @@
     <div class="studio-card">
         <h3><i class="bi bi-plus-circle-fill text-green"></i> Thêm Từ vựng vào bài</h3>
         <form method="POST" action="{{ url_for('main.add_word') }}" class="stack-form" style="margin-top:10px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <input type="hidden" name="lesson_id" value="{{ lesson.id }}">
             <input type="hidden" name="is_public" value="on">
             <div class="two-col">
@@ -70,6 +72,7 @@
     <div class="studio-card">
         <h3><i class="bi bi-diagram-3-fill text-purple"></i> Thêm Điểm Ngữ pháp</h3>
         <form method="POST" action="{{ url_for('manage.add_grammar', lesson_id=lesson.id) }}" class="stack-form" style="margin-top:10px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <label>Tên cấu trúc ngữ pháp *<input type="text" name="title" required></label>
             <label>Công thức mẫu<input type="text" name="pattern"></label>
             <label>Giải thích cách dùng<textarea name="explanation" rows="2"></textarea></label>
@@ -93,6 +96,7 @@
     <div class="studio-card">
         <h3><i class="bi bi-chat-quote-fill text-blue"></i> Thêm Câu Bài khóa / Hội thoại</h3>
         <form method="POST" action="{{ url_for('manage.add_dialogue', lesson_id=lesson.id) }}" class="stack-form" style="margin-top:10px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="two-col">
                 <label>Tên đoạn bài khóa<input type="text" name="section_title" value="Bài khóa 1"></label>
                 <label>Bối cảnh hội thoại<input type="text" name="context_note" placeholder="VD: Tại phòng học"></label>
@@ -112,6 +116,7 @@
     <div class="studio-card">
         <h3><i class="bi bi-paperclip text-orange"></i> Đính kèm Ảnh / Tài liệu</h3>
         <form method="POST" action="{{ url_for('manage.add_material', lesson_id=lesson.id) }}" enctype="multipart/form-data" class="stack-form" style="margin-top:10px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <label>Tiêu đề tài liệu<input type="text" name="title"></label>
             <label>Mô tả ngắn<input type="text" name="description"></label>
             <label>Chọn ảnh hoặc tệp *<input type="file" name="material_file" required></label>
@@ -136,7 +141,7 @@
                         "ex1_zh": exs[0]["zh"] if exs|length > 0 else "", "ex1_py": exs[0]["pinyin"] if exs|length > 0 else "", "ex1_vi": exs[0]["vi"] if exs|length > 0 else "",
                         "ex2_zh": exs[1]["zh"] if exs|length > 1 else "", "ex2_py": exs[1]["pinyin"] if exs|length > 1 else "", "ex2_vi": exs[1]["vi"] if exs|length > 1 else ""
                     } | tojson }})' title="Sửa ngữ pháp"><i class="bi bi-pencil-square"></i></button>
-                    <form method="POST" action="{{ url_for('manage.delete_grammar', gid=g.id) }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
+                    <form method="POST" action="{{ url_for('manage.delete_grammar', gid=g.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
                 </div>
             </div>
             {% else %}<p class="muted-small">Chưa có điểm ngữ pháp.</p>{% endfor %}
@@ -153,7 +158,7 @@
                         "sort_order": d.sort_order, "speaker": d.speaker, "line_zh": d.line_zh,
                         "line_pinyin": d.line_pinyin, "line_vi": d.line_vi
                     } | tojson }})' title="Sửa câu thoại"><i class="bi bi-pencil-square"></i></button>
-                    <form method="POST" action="{{ url_for('manage.delete_dialogue', did=d.id) }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
+                    <form method="POST" action="{{ url_for('manage.delete_dialogue', did=d.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
                 </div>
             </div>
             {% else %}<p class="muted-small">Chưa có câu hội thoại.</p>{% endfor %}
@@ -165,7 +170,7 @@
         {% for m in materials %}
         <div class="sync-item" style="margin-top:8px;">
             <div><strong>{{ m.title }}</strong> <span class="muted-small">({{ m.file_name }})</span></div>
-            <form method="POST" action="{{ url_for('manage.delete_material', mid=m.id) }}" onsubmit="return confirm('Gỡ tài liệu này?');"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
+            <form method="POST" action="{{ url_for('manage.delete_material', mid=m.id) }}" onsubmit="return confirm('Gỡ tài liệu này?');"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>
         </div>
         {% else %}<p class="muted-small">Chưa có tài liệu đính kèm.</p>{% endfor %}
     </div>
@@ -176,6 +181,7 @@
     <div class="modal-box">
         <div class="modal-head"><h3><i class="bi bi-pencil-square"></i> Sửa Điểm Ngữ pháp</h3><button type="button" onclick="closeModal('editGrammarModal')"><i class="bi bi-x-lg"></i></button></div>
         <form method="POST" id="editGrammarForm" class="stack-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="two-col">
                 <label>Tên cấu trúc *<input type="text" name="title" id="egTitle" required></label>
                 <label>Thứ tự<input type="number" name="sort_order" id="egOrder" min="1"></label>
@@ -198,6 +204,7 @@
     <div class="modal-box">
         <div class="modal-head"><h3><i class="bi bi-pencil-square"></i> Sửa Câu Bài khóa</h3><button type="button" onclick="closeModal('editDialogueModal')"><i class="bi bi-x-lg"></i></button></div>
         <form method="POST" id="editDialogueForm" class="stack-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="two-col"><label>Đoạn bài khóa<input type="text" name="section_title" id="edSection"></label><label>Bối cảnh<input type="text" name="context_note" id="edContext"></label></div>
             <div class="two-col"><label>Nhân vật<input type="text" name="speaker" id="edSpeaker"></label><label>Thứ tự<input type="number" name="sort_order" id="edOrder" min="1"></label></div>
             <label>Câu tiếng Trung *<textarea name="line_zh" id="edZh" rows="2" required></textarea></label>

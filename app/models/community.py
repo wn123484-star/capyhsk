@@ -1,10 +1,7 @@
-from datetime import datetime, timezone
+from datetime import datetime
 import json
 from app.extensions import db
-
-
-def _utc_now_naive() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+from app.utils.time_utils import utc_now_naive
 
 
 class Feedback(db.Model):
@@ -22,7 +19,7 @@ class Feedback(db.Model):
     status = db.Column(db.String(30), nullable=False, default="pending", index=True)
     admin_reply = db.Column(db.Text, nullable=True)
     replied_at = db.Column(db.DateTime, nullable=True)
-    created_at = db.Column(db.DateTime, default=_utc_now_naive, index=True)
+    created_at = db.Column(db.DateTime, default=utc_now_naive, index=True)
 
     user = db.relationship("User", foreign_keys=[user_id], backref=db.backref("feedbacks", lazy="dynamic", cascade="all, delete-orphan"))
     lesson = db.relationship("Lesson", foreign_keys=[lesson_id])
@@ -40,7 +37,7 @@ class Notification(db.Model):
     image_path = db.Column(db.String(300), nullable=True)
     link_url = db.Column(db.String(300), nullable=True)
     is_read = db.Column(db.Boolean, nullable=False, default=False, index=True)
-    created_at = db.Column(db.DateTime, default=_utc_now_naive, index=True)
+    created_at = db.Column(db.DateTime, default=utc_now_naive, index=True)
 
     recipient = db.relationship("User", foreign_keys=[recipient_id], backref=db.backref("notifications", lazy="dynamic", cascade="all, delete-orphan"))
     sender = db.relationship("User", foreign_keys=[sender_id])
@@ -54,12 +51,12 @@ class PracticeLog(db.Model):
     word_id = db.Column(db.Integer, db.ForeignKey("vocab_words.id", ondelete="SET NULL"), nullable=True, index=True)
     lesson_id = db.Column(db.Integer, db.ForeignKey("lessons.id", ondelete="SET NULL"), nullable=True, index=True)
     mode = db.Column(db.String(30), nullable=False, default="write", index=True)
-    item_label = db.Column(db.String(160), nullable=False, default="")
+    item_label = db.Column(db.String(260), nullable=False, default="")
     score = db.Column(db.Integer, nullable=False, default=100)
     is_correct = db.Column(db.Boolean, nullable=False, default=True, index=True)
     xp_earned = db.Column(db.Integer, nullable=False, default=0)
     coins_earned = db.Column(db.Integer, nullable=False, default=0)
-    created_at = db.Column(db.DateTime, default=_utc_now_naive, index=True)
+    created_at = db.Column(db.DateTime, default=utc_now_naive, index=True)
 
     user = db.relationship("User", foreign_keys=[user_id], backref=db.backref("practice_logs", lazy="dynamic", cascade="all, delete-orphan"))
     lesson = db.relationship("Lesson", foreign_keys=[lesson_id])
@@ -77,7 +74,7 @@ class ExamAttempt(db.Model):
     score_pct = db.Column(db.Integer, nullable=False, default=0)
     duration_seconds = db.Column(db.Integer, nullable=False, default=0)
     details_json = db.Column(db.Text, nullable=False, default="[]")
-    created_at = db.Column(db.DateTime, default=_utc_now_naive, index=True)
+    created_at = db.Column(db.DateTime, default=utc_now_naive, index=True)
 
     user = db.relationship("User", foreign_keys=[user_id], backref=db.backref("exam_attempts", lazy="dynamic", cascade="all, delete-orphan"))
     lesson = db.relationship("Lesson", foreign_keys=[lesson_id])
@@ -100,7 +97,7 @@ class AdminAuditLog(db.Model):
     action = db.Column(db.String(80), nullable=False, index=True)
     target = db.Column(db.String(200), nullable=False, default="")
     detail = db.Column(db.String(400), nullable=False, default="")
-    created_at = db.Column(db.DateTime, default=_utc_now_naive, index=True)
+    created_at = db.Column(db.DateTime, default=utc_now_naive, index=True)
 
 
 class SystemSetting(db.Model):
@@ -108,7 +105,7 @@ class SystemSetting(db.Model):
 
     key = db.Column(db.String(80), primary_key=True)
     value = db.Column(db.Text, nullable=False, default="")
-    updated_at = db.Column(db.DateTime, default=_utc_now_naive, onupdate=_utc_now_naive)
+    updated_at = db.Column(db.DateTime, default=utc_now_naive, onupdate=utc_now_naive)
 
 
 class AiGradeCache(db.Model):
@@ -120,4 +117,19 @@ class AiGradeCache(db.Model):
     sentence_zh = db.Column(db.String(300), nullable=False, default="")
     model_name = db.Column(db.String(120), nullable=False, default="")
     result_json = db.Column(db.Text, nullable=False, default="{}")
-    created_at = db.Column(db.DateTime, default=_utc_now_naive, index=True)
+    created_at = db.Column(db.DateTime, default=utc_now_naive, index=True)
+
+
+class GroqApiKey(db.Model):
+    __tablename__ = "groq_api_keys"
+
+    id = db.Column(db.Integer, primary_key=True)
+    label = db.Column(db.String(60), nullable=False, default="Key Groq")
+    api_key = db.Column(db.String(220), unique=True, nullable=False, index=True)
+    is_enabled = db.Column(db.Boolean, nullable=False, default=True, index=True)
+    uses_count = db.Column(db.Integer, nullable=False, default=0)
+    errors_count = db.Column(db.Integer, nullable=False, default=0)
+    cooldown_until = db.Column(db.Integer, nullable=False, default=0)
+    last_status = db.Column(db.String(40), nullable=False, default="ready")
+    last_error = db.Column(db.String(200), nullable=False, default="")
+    created_at = db.Column(db.DateTime, default=utc_now_naive, index=True)

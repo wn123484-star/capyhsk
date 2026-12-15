@@ -241,24 +241,24 @@ function renderAiGradeCard(data) {
     return `
         <div class="ai-grade-card">
             <div class="ai-grade-head">
-                <span class="status-pill ${badgeCls}">${data.score}/100 • ${data.verdict}</span>
-                <span class="muted-small">${data.cached ? "⚡ Từ bộ nhớ đệm (0 token)" : `${data.model} • ${data.tokens_used} token`}</span>
+                <span class="status-pill ${badgeCls}">${escapeHtml(data.score)}/100 • ${escapeHtml(data.verdict)}</span>
+                <span class="muted-small">${data.cached ? "⚡ Bộ nhớ đệm (0 token)" : `${escapeHtml(data.model)} • ${escapeHtml(data.tokens_used)} token`}</span>
             </div>
             <div class="ai-rubric-grid">
-                <div class="rubric-item"><span>Từ mục tiêu</span><strong>${s.word_usage || 0}/30</strong></div>
-                <div class="rubric-item"><span>Ngữ pháp</span><strong>${s.grammar || 0}/35</strong></div>
-                <div class="rubric-item"><span>Chính tả</span><strong>${s.spelling || 0}/20</strong></div>
-                <div class="rubric-item"><span>Tự nhiên</span><strong>${s.naturalness || 0}/15</strong></div>
+                <div class="rubric-item"><span>Từ mục tiêu</span><strong>${escapeHtml(s.word_usage || 0)}/30</strong></div>
+                <div class="rubric-item"><span>Ngữ pháp</span><strong>${escapeHtml(s.grammar || 0)}/35</strong></div>
+                <div class="rubric-item"><span>Chính tả</span><strong>${escapeHtml(s.spelling || 0)}/20</strong></div>
+                <div class="rubric-item"><span>Tự nhiên</span><strong>${escapeHtml(s.naturalness || 0)}/15</strong></div>
             </div>
-            <p class="ai-fb-text">${data.feedback_vi}</p>
+            <p class="ai-fb-text">${escapeHtml(data.feedback_vi)}</p>
             ${data.corrected_zh ? `
             <div class="ai-suggest-box">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                    <strong class="manage-zh" style="font-size:1.1rem;">${data.corrected_zh}</strong>
+                    <strong class="manage-zh" style="font-size:1.1rem;">${escapeHtml(data.corrected_zh)}</strong>
                     <button type="button" class="icon-circle-btn" onclick='speakChinese(${corrEsc})' title="Nghe câu chuẩn"><i class="bi bi-volume-up-fill"></i></button>
                 </div>
-                ${data.corrected_pinyin ? `<div style="color:var(--orange); font-weight:700; font-size:0.84rem;">${data.corrected_pinyin}</div>` : ""}
-                ${data.corrected_vi ? `<div class="muted-small">${data.corrected_vi}</div>` : ""}
+                ${data.corrected_pinyin ? `<div style="color:var(--orange); font-weight:700; font-size:0.84rem;">${escapeHtml(data.corrected_pinyin)}</div>` : ""}
+                ${data.corrected_vi ? `<div class="muted-small">${escapeHtml(data.corrected_vi)}</div>` : ""}
             </div>` : ""}
         </div>
     `;
@@ -275,15 +275,13 @@ async function checkDictation() {
         if (btn) btn.disabled = true;
         fb.innerHTML = `<span class="muted-small"><i class="bi bi-hourglass-split"></i> AI đang chấm ngữ pháp...</span>`;
         try {
-            const res = await fetch("/api/ai/grade-sentence", {
+            const { data } = await apiFetchJson("/api/ai/grade-sentence", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ word_id: w.id, sentence: val })
             });
-            const data = await res.json();
             if (!data.ok) {
                 playTone("wrong");
-                fb.innerHTML = `<div class="preview-warn-card" style="margin-top:6px;">${data.error || "Không chấm được câu lúc này."}</div>`;
+                fb.innerHTML = `<div class="preview-warn-card" style="margin-top:6px;">${escapeHtml(data.error || data.message || "Không chấm được câu lúc này.")}</div>`;
                 return;
             }
             fb.innerHTML = renderAiGradeCard(data);
@@ -294,7 +292,7 @@ async function checkDictation() {
                 const coinEl = document.getElementById("globalCoins");
                 const xpEl = document.getElementById("sidebarXpMeta");
                 if (coinEl && p.coins !== undefined) coinEl.textContent = p.coins;
-                if (xpEl && p.level !== undefined) xpEl.textContent = `Cấp ${p.level} • ${p.xp} XP`;
+                if (xpEl && p.level !== undefined) xpEl.textContent = `Lv.${p.level} • ${p.xp} XP`;
                 showXpToast(`+${p.xp_delta} XP • +${p.coins_delta} Xu`);
             }
         } catch (_) {
@@ -309,11 +307,12 @@ async function checkDictation() {
     const normVal = val.replace(/[。，！？、\s]/g, ""), normTarget = cleanTarget.replace(/[。，！？、\s]/g, "");
     if (normVal === normTarget) {
         playTone("complete"); fb.innerHTML = "<strong class='text-green'>Chính xác 100%!</strong>";
-        speakChinese(cleanTarget); recordPracticeProgress(w.id, "write", 100, 4); return;
+        if (isAutoSpeakEnabled()) speakChinese(cleanTarget);
+        recordPracticeProgress(w.id, "write", 100, 4);
+        return;
     }
     playTone("wrong");
-    const inputChars = Array.from(normVal);
-    fb.innerHTML = "Đối chiếu: <span class='diff-zh'>" + Array.from(normTarget).map((c, i) => `<span class="${inputChars[i] === c ? 'char-ok' : 'char-miss'}">${c}</span>`).join("") + "</span>";
+    fb.innerHTML = "Đối chiếu: <span class='diff-zh'>" + lcsDiffHtml(normVal, normTarget) + "</span>";
 }
 
 document.getElementById("animateBtn").onclick = () => writer && writer.animateCharacter();
