@@ -12,8 +12,8 @@
 {% block content %}
 <div class="studio-topbar">
     <div>
-        <h1><i class="bi bi-vector-pen text-green"></i> Phòng Luyện Viết Nét &amp; Tự Đặt Câu AI</h1>
-        <p class="muted-text">Mễ tự cách chuẩn thứ tự nét, tự nghĩ câu dùng từ đang học và để Groq AI chấm ngữ pháp 4 tiêu chí.</p>
+        <h1><i class="bi bi-vector-pen text-green"></i> Luyện Viết &amp; Đặt Câu AI</h1>
+        <p class="muted-text">Luyện thứ tự nét Mễ tự cách và chấm ngữ pháp tự động 4 tiêu chí.</p>
     </div>
     <form method="GET" action="{{ url_for('practice.write_studio') }}" class="inline-select-form">
         <select name="lesson_id" onchange="this.form.submit()">
@@ -273,7 +273,7 @@ async function checkDictation() {
     if (sentenceMode === "ai") {
         const btn = document.getElementById("checkDictationBtn");
         if (btn) btn.disabled = true;
-        fb.innerHTML = `<span class="muted-small"><i class="bi bi-hourglass-split"></i> Groq AI đang chấm ngữ pháp 4 tiêu chí...</span>`;
+        fb.innerHTML = `<span class="muted-small"><i class="bi bi-hourglass-split"></i> AI đang chấm ngữ pháp...</span>`;
         try {
             const res = await fetch("/api/ai/grade-sentence", {
                 method: "POST",

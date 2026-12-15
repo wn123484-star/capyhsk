@@ -3,7 +3,8 @@
 
 {% block content %}
 <div class="page-header-row">
-    <div><h1>Kho từ vựng ({{ total_words }} từ)</h1><p class="muted-text">Tra cứu, nghe giọng Google và ôn tập nhanh theo bài học.</p></div>
+        <div><h1>Kho từ vựng ({{ total_words }} từ)</h1><p class="muted-text">Tra cứu, nghe phát âm chuẩn và ôn tập theo bài.</p></div>
+    === END_CODE
     <div class="header-action-group">
         {% if features.feat_worksheet %}
         <a href="{{ url_for('main.vocabulary_worksheet', scope=scope, lesson_id=selected_lesson) }}" class="btn-outline" target="_blank"><i class="bi bi-printer-fill"></i> In phiếu viết A4</a>

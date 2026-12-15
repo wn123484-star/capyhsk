@@ -420,12 +420,13 @@ function _syncSpeechLabels(autoSpeak, rate) {
     const mBtn = document.getElementById("mobileAutoSpeakBtn");
     const sel = document.getElementById("globalSpeechRate");
     const mSel = document.getElementById("mobileSpeechRate");
-    if (btn) {
-        btn.classList.toggle("active", autoSpeak);
-        btn.title = autoSpeak ? "Tự đọc Google: Đang Bật (nhấn để tắt)" : "Tự đọc Google: Đang Tắt (nhấn để bật)";
-    }
-    if (ic) ic.className = autoSpeak ? "bi bi-volume-up-fill" : "bi bi-volume-mute-fill";
-    if (mBtn) mBtn.textContent = autoSpeak ? "Tự đọc Google: Đang Bật" : "Tự đọc Google: Đang Tắt";
+        if (btn) {
+            btn.classList.toggle("active", autoSpeak);
+            btn.title = autoSpeak ? "Tự phát âm: Đang bật" : "Tự phát âm: Đang tắt";
+        }
+        if (ic) ic.className = autoSpeak ? "bi bi-volume-up-fill" : "bi bi-volume-mute-fill";
+        if (mBtn) mBtn.textContent = autoSpeak ? "Tự phát âm: Đang bật" : "Tự phát âm: Đang tắt";
+    === END_CODE
     if (sel) sel.value = String(rate);
     if (mSel) mSel.value = String(rate);
 }

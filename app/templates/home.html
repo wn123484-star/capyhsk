@@ -56,21 +56,22 @@
         {% if features.feat_listen %}
         <a href="{{ url_for('practice.listen_studio') }}" class="spotlight-card spot-listen">
             <div class="spot-ic"><i class="bi bi-headphones"></i></div>
-            <div class="spot-body">
-                <h3>Luyện Nghe Google TTS</h3>
-                <p>Đài rảnh tay • Phản xạ • Bài khóa ẩn phụ đề</p>
-            </div>
-            <span class="spot-go"><i class="bi bi-arrow-right-circle-fill"></i></span>
-        </a>
-        {% endif %}
+                        <div class="spot-body">
+                            <h3>Luyện Nghe</h3>
+                            <p>Đài phát • Phản xạ • Hội thoại</p>
+                        </div>
+                        <span class="spot-go"><i class="bi bi-arrow-right-circle-fill"></i></span>
+                    </a>
+                    {% endif %}
 
-        {% if features.feat_dictation %}
-        <a href="{{ url_for('practice.dictation_studio') }}" class="spotlight-card spot-dictation">
-            <div class="spot-ic"><i class="bi bi-earbuds"></i></div>
-            <div class="spot-body">
-                <h3>Nghe Chép Chính Tả</h3>
-                <p>Hán tự • Pinyin • Ghép 1 tay • Gợi ý 3 nấc</p>
-            </div>
+                    {% if features.feat_dictation %}
+                    <a href="{{ url_for('practice.dictation_studio') }}" class="spotlight-card spot-dictation">
+                        <div class="spot-ic"><i class="bi bi-earbuds"></i></div>
+                        <div class="spot-body">
+                            <h3>Nghe Chép</h3>
+                            <p>Hán tự • Pinyin • Ghép 1 tay</p>
+                        </div>
+            === END_CODE
             <span class="spot-go"><i class="bi bi-arrow-right-circle-fill"></i></span>
         </a>
         {% endif %}

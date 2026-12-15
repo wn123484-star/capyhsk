@@ -78,7 +78,8 @@ function renderExam() {
                 <article class="studio-card exam-q-card">
                     <div class="lesson-hero-tags"><span class="lesson-num-chip">Câu ${idx + 1}</span><span class="cat-mini-tag">${q.section}</span></div>
                     <p style="margin:6px 0 10px; font-weight:700;">${q.prompt}</p>
-                    <button type="button" class="btn-outline-sm" style="margin-bottom:12px;" onclick='speakChinese(${JSON.stringify(q.audio_text)})'><i class="bi bi-volume-up-fill"></i> Nghe giọng Google</button>
+                                        <button type="button" class="btn-outline-sm" style="margin-bottom:12px;" onclick='speakChinese(${JSON.stringify(q.audio_text)})'><i class="bi bi-volume-up-fill"></i> Nghe phát âm</button>
+                    === END_CODE
                     <div class="game-options">
                         ${q.options.map((opt, oi) => `<button type="button" class="game-opt-btn exam-opt" data-q="${idx}" onclick="pickExamOpt(${idx}, ${oi}, this)">${opt}</button>`).join("")}
                     </div>

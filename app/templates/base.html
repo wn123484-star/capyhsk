@@ -46,7 +46,7 @@
 
             <!-- THANH AM THANH ICON GON (AN HOAN TOAN TREN DIEN THOAI DE KHONG VO DONG) -->
             <div class="speech-quick-bar hide-tablet">
-                <button type="button" class="icon-pill-btn" id="globalAutoSpeakBtn" onclick="toggleAutoSpeak()" title="Tự đọc giọng Google: Đang Tắt">
+                <button type="button" class="icon-pill-btn" id="globalAutoSpeakBtn" onclick="toggleAutoSpeak()" title="Tự phát âm: Đang tắt">
                     <i class="bi bi-volume-mute-fill" id="autoSpeakIcon"></i>
                 </button>
                 <select id="globalSpeechRate" class="speech-rate-select" onchange="changeSpeechRate(this.value)" title="Tốc độ giọng đọc">
@@ -271,11 +271,11 @@
     <div class="modal-backdrop" id="mobileAudioModal">
         <div class="modal-box" style="max-width:360px;">
             <div class="modal-head">
-                <h3><i class="bi bi-sliders text-green"></i> Giọng đọc &amp; Hiển thị</h3>
+                <h3><i class="bi bi-sliders text-green"></i> Âm thanh &amp; Cỡ chữ</h3>
                 <button type="button" onclick="closeModal('mobileAudioModal')"><i class="bi bi-x-lg"></i></button>
             </div>
             <div class="stack-form">
-                <button type="button" class="btn-outline full-width" id="mobileAutoSpeakBtn" onclick="toggleAutoSpeak()">Tự đọc: Đang Tắt</button>
+                <button type="button" class="btn-outline full-width" id="mobileAutoSpeakBtn" onclick="toggleAutoSpeak()">Tự phát âm: Đang tắt</button>
                 <label>Tốc độ đọc tiếng Trung
                     <select id="mobileSpeechRate" onchange="changeSpeechRate(this.value)">
                         <option value="0.75">0.75x Chậm</option>
