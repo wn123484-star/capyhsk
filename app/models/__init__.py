@@ -10,7 +10,7 @@ from app.models.curriculum import (
     DailyActivity,
     UserLessonNote,
 )
-from app.models.community import Feedback, Notification
+from app.models.community import Feedback, Notification, PracticeLog, ExamAttempt, AdminAuditLog
 
 __all__ = [
     "User",
@@ -25,4 +25,7 @@ __all__ = [
     "UserLessonNote",
     "Feedback",
     "Notification",
+    "PracticeLog",
+    "ExamAttempt",
+    "AdminAuditLog",
 ]

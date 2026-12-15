@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ sheet_title }} • {{ app_name }}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700;800&family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        :root { --zh: 'KaiTi', 'STKaiti', 'Noto Serif SC', 'Microsoft YaHei', serif; }
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: 'Be Vietnam Pro', sans-serif; background: #f6f3ea; color: #1f1b16; padding: 20px; }
+        .toolbar { max-width: 840px; margin: 0 auto 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .btn { padding: 9px 16px; border-radius: 10px; border: 1px solid #d6cbb5; background: #fffdf7; color: #1f1b16; font-weight: 700; cursor: pointer; text-decoration: none; font-size: 0.88rem; }
+        .btn-green { background: #10b981; color: #fff; border-color: #10b981; }
+        .sheet { max-width: 840px; margin: 0 auto; background: #ffffff; border: 1px solid #e3dccb; border-radius: 14px; padding: 28px; box-shadow: 0 8px 24px rgba(0,0,0,0.06); }
+        .sheet-head { border-bottom: 2px solid #1f1b16; padding-bottom: 12px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+        .sheet-head h1 { margin: 0; font-size: 1.25rem; font-family: var(--zh); }
+        .sheet-sub { font-size: 0.84rem; color: #6e6559; margin-top: 4px; }
+        .word-block { margin-bottom: 16px; page-break-inside: avoid; }
+        .word-meta { font-size: 0.84rem; margin-bottom: 6px; display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+        .word-meta strong { font-size: 1rem; font-family: var(--zh); }
+        .word-py { color: #d97706; font-weight: 700; }
+        .char-row { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; margin-bottom: 5px; }
+        .mzg-cell {
+            aspect-ratio: 1 / 1;
+            border: 1.5px solid #dc2626;
+            display: flex; align-items: center; justify-content: center;
+            font-family: var(--zh); font-size: 2.1rem; line-height: 1;
+            background-image:
+                linear-gradient(to right, transparent 49.2%, #fca5a5 49.2%, #fca5a5 50.8%, transparent 50.8%),
+                linear-gradient(to bottom, transparent 49.2%, #fca5a5 49.2%, #fca5a5 50.8%, transparent 50.8%),
+                linear-gradient(45deg, transparent 49.4%, #fecaca 49.4%, #fecaca 50.6%, transparent 50.6%),
+                linear-gradient(-45deg, transparent 49.4%, #fecaca 49.4%, #fecaca 50.6%, transparent 50.6%);
+        }
+        .mzg-sample { color: #111827; font-weight: 700; background-color: #fffbeb; }
+        .mzg-trace { color: #d1d5db; }
+        @media print {
+            body { background: #fff; padding: 0; }
+            .toolbar { display: none !important; }
+            .sheet { border: none; box-shadow: none; padding: 8mm; max-width: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <a href="{{ back_url }}" class="btn">← Quay lại</a>
+        <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-green" onclick="window.print()">🖨️ In giấy A4 / Lưu PDF</button>
+        </div>
+    </div>
+
+    <div class="sheet">
+        <div class="sheet-head">
+            <div>
+                <h1>{{ sheet_title }}</h1>
+                {% if sheet_subtitle %}<div class="sheet-sub">{{ sheet_subtitle }}</div>{% endif %}
+            </div>
+            <div class="sheet-sub">{{ app_name }} • Họ tên: ____________________</div>
+        </div>
+
+        {% for w in words %}
+        <div class="word-block">
+            <div class="word-meta">
+                <strong>{{ w.hanzi }}</strong>
+                <span class="word-py">{{ w.pinyin }}</span>
+                <span>{{ w.meaning_vi }}</span>
+                {% if w.writing_tip %}<span style="color:#64748b; font-size:0.78rem;">({{ w.writing_tip }})</span>{% endif %}
+            </div>
+            {% for ch in w.hanzi %}
+                {% if ch >= '\u4e00' and ch <= '\u9fff' %}
+                <div class="char-row">
+                    <div class="mzg-cell mzg-sample">{{ ch }}</div>
+                    <div class="mzg-cell mzg-trace">{{ ch }}</div>
+                    <div class="mzg-cell mzg-trace">{{ ch }}</div>
+                    <div class="mzg-cell"></div>
+                    <div class="mzg-cell"></div>
+                    <div class="mzg-cell"></div>
+                    <div class="mzg-cell"></div>
+                    <div class="mzg-cell"></div>
+                    <div class="mzg-cell"></div>
+                </div>
+                {% endif %}
+            {% endfor %}
+        </div>
+        {% else %}
+        <p>Chưa có từ vựng nào để tạo phiếu tập viết.</p>
+        {% endfor %}
+    </div>
+</body>
+</html>

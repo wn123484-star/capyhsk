@@ -1,4 +1,5 @@
 from datetime import date, datetime, timezone
+import math
 from pathlib import Path
 import sqlite3
 from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, send_file
@@ -7,8 +8,10 @@ from sqlalchemy import func
 from app.extensions import db
 from app.models.user import User
 from app.models.curriculum import Course, Lesson, VocabWord, DailyActivity
-from app.models.community import Feedback, Notification
+from app.models.community import Feedback, Notification, PracticeLog, ExamAttempt, AdminAuditLog
 from app.services.auth_service import AuthService
+from app.services.study_service import StudyService
+from app.services.audit_service import AuditService
 from app.utils.decorators import admin_required
 from app.utils.uploads import save_uploaded_file, delete_uploaded_file
 
@@ -23,9 +26,7 @@ def _sanitize_notif_link(raw_url: str | None) -> str | None:
     url = (raw_url or "").strip()
     if not url:
         return None
-    if url.startswith("/") and not url.startswith("//"):
-        return url
-    if url.startswith("https://") or url.startswith("http://"):
+    if (url.startswith("/") and not url.startswith("//")) or url.startswith("https://") or url.startswith("http://"):
         return url
     return None
 
@@ -37,23 +38,30 @@ def dashboard():
     q = (request.args.get("q") or "").strip().lower()
     role_filter = (request.args.get("role") or "").strip()
     fb_status = (request.args.get("fb_status") or "").strip()
+    page = max(1, request.args.get("page", type=int) or 1)
+    per_page = 20
 
     query = User.query
     if role_filter in ("admin", "member"):
         query = query.filter_by(role=role_filter)
-    users = query.order_by(User.role.asc(), User.created_at.desc()).all()
+    users_all = query.order_by(User.role.asc(), User.created_at.desc()).all()
     if q:
-        users = [
-            u for u in users
-            if q in u.email.lower()
-            or q in (u.full_name or "").lower()
-            or q in (u.google_email or "").lower()
+        users_all = [
+            u for u in users_all
+            if q in u.email.lower() or q in (u.full_name or "").lower() or q in (u.google_email or "").lower()
         ]
+
+    total_filtered = len(users_all)
+    total_pages = max(1, math.ceil(total_filtered / per_page))
+    page = min(page, total_pages)
+    users = users_all[(page - 1) * per_page : page * per_page]
 
     fb_query = Feedback.query
     if fb_status in ("pending", "reviewing", "resolved"):
         fb_query = fb_query.filter_by(status=fb_status)
     feedbacks = fb_query.order_by(Feedback.created_at.desc(), Feedback.id.desc()).limit(50).all()
+
+    audit_logs = AdminAuditLog.query.order_by(AdminAuditLog.created_at.desc(), AdminAuditLog.id.desc()).limit(30).all()
 
     today_sessions = (
         db.session.query(func.coalesce(func.sum(DailyActivity.words_practiced), 0))
@@ -75,12 +83,36 @@ def dashboard():
     return render_template(
         "admin.html",
         users=users,
+        page=page,
+        total_pages=total_pages,
+        total_filtered=total_filtered,
         all_active_users=all_active_users,
         feedbacks=feedbacks,
+        audit_logs=audit_logs,
         kpis=kpis,
         q=q,
         role_filter=role_filter,
         fb_status=fb_status,
+    )
+
+
+@admin_bp.route("/users/<int:user_id>")
+@login_required
+@admin_required
+def user_detail(user_id: int):
+    target = db.get_or_404(User, user_id)
+    today = date.today()
+    stats = StudyService.get_dashboard_stats(target)
+    cal = StudyService.get_monthly_calendar(target, today.year, today.month)
+    recent_logs = PracticeLog.query.filter_by(user_id=target.id).order_by(PracticeLog.created_at.desc()).limit(25).all()
+    recent_exams = ExamAttempt.query.filter_by(user_id=target.id).order_by(ExamAttempt.created_at.desc()).limit(10).all()
+    return render_template(
+        "admin_user_detail.html",
+        target=target,
+        stats=stats,
+        cal=cal,
+        recent_logs=recent_logs,
+        recent_exams=recent_exams,
     )
 
 
@@ -111,6 +143,7 @@ def backup_database():
         dst_conn.close()
         src_conn.close()
 
+    AuditService.log(current_user, "BACKUP_DB", target=dest_path.name, detail="Xuất bản sao lưu SQLite", commit=True)
     return send_file(dest_path, as_attachment=True, download_name=dest_path.name)
 
 
@@ -134,6 +167,7 @@ def create_user():
     u = User(email=email, full_name=full_name, role=role, is_active=True)
     u.set_password(password)
     db.session.add(u)
+    AuditService.log(current_user, "CREATE_USER", target=email, detail=f"Vai trò: {role}")
     db.session.commit()
     flash(f"Đã tạo tài khoản '{email}' ({role}).", "success")
     return redirect(url_for("admin.dashboard"))
@@ -151,6 +185,7 @@ def toggle_role(user_id: int):
         flash("Không thể hạ quyền Quản trị viên hoạt động cuối cùng.", "danger")
         return redirect(url_for("admin.dashboard"))
     target.role = "member" if target.is_admin else "admin"
+    AuditService.log(current_user, "TOGGLE_ROLE", target=target.email, detail=f"Vai trò mới: {target.role}")
     db.session.commit()
     flash(f"Đã đổi vai trò {target.email} thành '{target.role}'.", "success")
     return redirect(url_for("admin.dashboard"))
@@ -168,6 +203,7 @@ def toggle_active(user_id: int):
         flash("Không thể khóa Quản trị viên hoạt động cuối cùng.", "danger")
         return redirect(url_for("admin.dashboard"))
     target.is_active = not bool(target.is_active)
+    AuditService.log(current_user, "TOGGLE_ACTIVE", target=target.email, detail="Mở khóa" if target.is_active else "Tạm khóa")
     db.session.commit()
     flash(f"Đã {'mở khóa' if target.is_active else 'tạm khóa'} {target.email}.", "info")
     return redirect(url_for("admin.dashboard"))
@@ -183,6 +219,7 @@ def reset_password(user_id: int):
         flash("Mật khẩu đặt lại cần tối thiểu 6 ký tự.", "danger")
         return redirect(url_for("admin.dashboard"))
     target.set_password(new_pw)
+    AuditService.log(current_user, "RESET_PASSWORD", target=target.email, detail="Đặt lại mật khẩu mới")
     db.session.commit()
     flash(f"Đã đặt lại mật khẩu cho {target.email}.", "success")
     return redirect(url_for("admin.dashboard"))
@@ -194,6 +231,8 @@ def reset_password(user_id: int):
 def admin_unlink_google(user_id: int):
     target = db.get_or_404(User, user_id)
     ok, msg = AuthService.unlink_google(target, force_by_admin=True)
+    if ok:
+        AuditService.log(current_user, "UNLINK_GOOGLE", target=target.email, detail="Gỡ liên kết Google", commit=True)
     flash(msg, "info" if ok else "warning")
     return redirect(url_for("admin.dashboard"))
 
@@ -213,6 +252,7 @@ def delete_user(user_id: int):
         delete_uploaded_file(fb.attachment_path)
     email = target.email
     db.session.delete(target)
+    AuditService.log(current_user, "DELETE_USER", target=email, detail="Xóa tài khoản")
     db.session.commit()
     flash(f"Đã xóa tài khoản {email}.", "info")
     return redirect(url_for("admin.dashboard"))
@@ -256,6 +296,7 @@ def send_notification():
                 link_url=link_url,
             )
         )
+    AuditService.log(current_user, "SEND_NOTIFICATION", target=f"{len(recipients)} người nhận", detail=title)
     db.session.commit()
     flash(f"Đã gửi thông báo tới {len(recipients)} tài khoản!", "success")
     return redirect(url_for("admin.dashboard"))
@@ -286,6 +327,7 @@ def reply_feedback(fb_id: int):
             link_url=url_for("community.feedback_page"),
         )
     )
+    AuditService.log(current_user, "REPLY_FEEDBACK", target=f"FB#{fb.id}", detail=f"Trạng thái: {status}")
     db.session.commit()
     flash("Đã lưu phản hồi và gửi thông báo tới học viên.", "success")
     return redirect(url_for("admin.dashboard") + "#feedbackSection")

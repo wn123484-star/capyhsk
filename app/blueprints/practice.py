@@ -1,6 +1,12 @@
-from flask import Blueprint, render_template, request, jsonify
-from flask_login import current_user
-from app.models.curriculum import GrammarPoint, UserWordProgress
+import hashlib
+from pathlib import Path
+from urllib.parse import quote
+import requests
+from flask import Blueprint, render_template, request, jsonify, send_file, current_app, abort
+from flask_login import current_user, login_required
+from app.extensions import db
+from app.models.curriculum import GrammarPoint, Lesson, VocabWord, UserWordProgress
+from app.models.community import ExamAttempt
 from app.services.study_service import StudyService
 
 practice_bp = Blueprint("practice", __name__)
@@ -26,6 +32,44 @@ def _serialize_words(words, user_id: int | None) -> list[dict]:
         }
         for w in words
     ]
+
+
+@practice_bp.route("/api/tts")
+def api_google_tts():
+    text = (request.args.get("text") or "").strip()
+    if not text:
+        return jsonify({"ok": False, "error": "Thiếu văn bản cần đọc."}), 400
+    text = text[:200]
+    lang = (request.args.get("lang") or "zh-CN").strip()
+    if lang not in ("zh-CN", "zh-TW"):
+        lang = "zh-CN"
+
+    cache_dir = Path(current_app.root_path).parent / "instance" / "tts_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(f"{lang}:{text}".encode("utf-8")).hexdigest()
+    mp3_path = cache_dir / f"{key}.mp3"
+
+    if not mp3_path.exists() or mp3_path.stat().st_size < 128:
+        tts_url = f"https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl={lang}&q={quote(text)}"
+        try:
+            resp = requests.get(
+                tts_url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+                    "Referer": "https://translate.google.com/",
+                },
+                timeout=8,
+            )
+            if resp.status_code == 200 and len(resp.content) > 128:
+                mp3_path.write_bytes(resp.content)
+            else:
+                return jsonify({"ok": False, "fallback": True}), 503
+        except requests.RequestException:
+            return jsonify({"ok": False, "fallback": True}), 503
+
+    response = send_file(mp3_path, mimetype="audio/mpeg", conditional=True)
+    response.headers["Cache-Control"] = "public, max-age=2592000"
+    return response
 
 
 @practice_bp.route("/practice/write")
@@ -72,6 +116,76 @@ def sentence_practice():
         selected_lesson=lesson_id,
         initial_mode=mode,
     )
+
+
+@practice_bp.route("/practice/exam")
+def exam_room():
+    lesson_id = request.args.get("lesson_id", type=int)
+    count = request.args.get("count", type=int) or 12
+    user = current_user if current_user.is_authenticated else None
+    lessons_all = StudyService.get_visible_lessons(user)
+    questions = StudyService.build_mock_exam(user, lesson_id=lesson_id, count=count)
+    selected_ls = db.session.get(Lesson, lesson_id) if lesson_id else None
+    exam_title = f"Kiểm tra Bài {selected_ls.lesson_number}: {selected_ls.title_vi}" if selected_ls else "Kiểm tra tổng hợp HSK 3"
+    return render_template(
+        "exam_room.html",
+        questions_json=questions,
+        lessons_all=lessons_all,
+        selected_lesson=lesson_id,
+        selected_count=count,
+        exam_title=exam_title,
+    )
+
+
+@practice_bp.route("/api/exam/submit", methods=["POST"])
+@login_required
+def api_submit_exam():
+    payload = request.get_json(silent=True) or {}
+    res = StudyService.save_exam_attempt(
+        user=current_user,
+        title=payload.get("title") or "Kiểm tra tổng hợp HSK 3",
+        lesson_id=payload.get("lesson_id") or None,
+        duration_seconds=payload.get("duration_seconds") or 1,
+        items=payload.get("items") or [],
+    )
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@practice_bp.route("/practice/exam/<int:attempt_id>")
+@login_required
+def exam_review(attempt_id: int):
+    attempt = db.get_or_404(ExamAttempt, attempt_id)
+    if attempt.user_id != current_user.id and not current_user.is_admin:
+        abort(403)
+    wrong_word_ids = sorted({d["word_id"] for d in attempt.details_list if not d.get("is_correct") and d.get("word_id")})
+    return render_template("exam_review.html", attempt=attempt, wrong_word_ids=wrong_word_ids)
+
+
+@practice_bp.route("/api/words/bookmark-bulk", methods=["POST"])
+@login_required
+def api_bookmark_bulk():
+    payload = request.get_json(silent=True) or {}
+    ids = payload.get("word_ids") or []
+    added = 0
+    for wid in ids:
+        try:
+            word = db.session.get(VocabWord, int(wid))
+        except (TypeError, ValueError):
+            continue
+        if not word or not StudyService.can_access_word(current_user, word):
+            continue
+        prog = UserWordProgress.query.filter_by(user_id=current_user.id, word_id=word.id).first()
+        if not prog:
+            prog = UserWordProgress(user_id=current_user.id, word_id=word.id, status="learning", is_bookmarked=True)
+            db.session.add(prog)
+            added += 1
+        elif not prog.is_bookmarked:
+            prog.is_bookmarked = True
+            added += 1
+    db.session.commit()
+    return jsonify({"ok": True, "added": added})
 
 
 @practice_bp.route("/practice/flashcards")

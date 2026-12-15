@@ -87,6 +87,8 @@
             <a href="{{ url_for('practice.sentence_practice', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-puzzle-fill"></i> Ghép câu</a>
             <a href="{{ url_for('practice.flashcards', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-card-heading"></i> Flashcard</a>
             <a href="{{ url_for('practice.reflex_game', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-lightning-charge-fill"></i> Phản xạ</a>
+            <a href="{{ url_for('practice.exam_room', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-clipboard2-check-fill"></i> Kiểm tra</a>
+            <a href="{{ url_for('main.lesson_worksheet', lesson_id=lesson.id) }}" target="_blank" class="btn-outline-sm"><i class="bi bi-printer"></i> In phiếu viết</a>
             <a href="{{ url_for('community.feedback_page', lesson_id=lesson.id) }}" class="btn-outline-sm"><i class="bi bi-flag"></i> Báo lỗi</a>
             {% if current_user.is_authenticated and current_user.is_admin %}
             <a href="{{ url_for('manage.lesson_builder', lesson_id=lesson.id) }}" class="btn-outline-sm"><i class="bi bi-pencil-square"></i> Soạn bài</a>
@@ -406,30 +408,22 @@ function setRoleplayMask(sceneId, speakerName) {
 
 function stopAllDialogues() {
     dialogueQueueCancelled = true;
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    stopChineseAudio();
     document.querySelectorAll(".dialogue-row-card").forEach(el => el.classList.remove("speaking-now"));
 }
 
 async function playScene(sceneId) {
     const root = document.getElementById(sceneId);
-    if (!root || !("speechSynthesis" in window)) return;
+    if (!root) return;
     const rows = Array.from(root.querySelectorAll(".dialogue-row-card"));
     stopAllDialogues();
     dialogueQueueCancelled = false;
-    const rate = parseFloat(document.body.getAttribute("data-speech-rate") || "0.9");
 
     for (const row of rows) {
         if (dialogueQueueCancelled) break;
         row.classList.add("speaking-now");
         row.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        await new Promise(resolve => {
-            const u = new SpeechSynthesisUtterance(row.getAttribute("data-zh") || "");
-            u.lang = "zh-CN";
-            u.rate = rate;
-            u.onend = resolve;
-            u.onerror = resolve;
-            window.speechSynthesis.speak(u);
-        });
+        await speakChineseAsync(row.getAttribute("data-zh") || "");
         row.classList.remove("speaking-now");
     }
 }

@@ -1,0 +1,22 @@
+{
+  "name": "CapyHSK • Luyện Viết Hán Tự & HSK 3",
+  "short_name": "CapyHSK",
+  "description": "Nền tảng luyện viết chữ Hán Mễ tự cách, SRS SM-2, ghép câu và luyện thi HSK 3.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f3ea",
+  "theme_color": "#10b981",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/static/icons/brand/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/static/icons/brand/mascot-logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

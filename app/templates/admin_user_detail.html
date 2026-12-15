@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Hồ sơ học viên: {{ target.full_name }} • Admin{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+    <div>
+        <h1><i class="bi bi-person-badge-fill text-blue"></i> Tiến độ học viên: {{ target.full_name }}</h1>
+        <p class="muted-text">{{ target.email }}{% if target.google_email %} • Google: {{ target.google_email }}{% endif %} • Cấp {{ target.level }} ({{ target.xp }} XP)</p>
+    </div>
+    <a href="{{ url_for('admin.dashboard') }}" class="btn-outline"><i class="bi bi-arrow-left"></i> Quay lại Admin</a>
+</div>
+
+<section class="admin-kpi-grid" style="margin-bottom:18px;">
+    <div class="kpi-card"><div class="kpi-icon bg-green-soft"><i class="bi bi-check2-circle"></i></div><div><div class="kpi-val">{{ stats.mastered_count }} / {{ stats.total_words }}</div><div class="kpi-lbl">Từ đã thuộc ({{ stats.percent }}%)</div></div></div>
+    <div class="kpi-card"><div class="kpi-icon bg-orange-soft"><i class="bi bi-fire"></i></div><div><div class="kpi-val">{{ target.active_streak }} ngày</div><div class="kpi-lbl">Chuỗi hiện tại</div></div></div>
+    <div class="kpi-card"><div class="kpi-icon bg-blue-soft"><i class="bi bi-calendar-check"></i></div><div><div class="kpi-val">{{ cal.active_days }} ngày</div><div class="kpi-lbl">Chuyên cần tháng {{ cal.month }}</div></div></div>
+    <div class="kpi-card"><div class="kpi-icon bg-purple-soft"><i class="bi bi-clipboard2-check"></i></div><div><div class="kpi-val">{{ recent_exams|length }}</div><div class="kpi-lbl">Bài kiểm tra gần đây</div></div></div>
+</section>
+
+<div class="manage-grid">
+    <div class="studio-card">
+        <h3>Bài kiểm tra gần đây</h3>
+        {% for ex in recent_exams %}
+        <div class="sync-item" style="margin-top:8px;">
+            <div><strong>{{ ex.title }}</strong><div class="muted-small">{{ ex.created_at.strftime("%H:%M %d/%m") }} • {{ ex.correct_count }}/{{ ex.total_questions }}</div></div>
+            <a href="{{ url_for('practice.exam_review', attempt_id=ex.id) }}" class="btn-outline-sm">{{ ex.score_pct }}% • Xem</a>
+        </div>
+        {% else %}<p class="muted-small">Học viên chưa làm bài kiểm tra nào.</p>{% endfor %}
+    </div>
+
+    <div class="studio-card">
+        <h3>Nhật ký luyện tập gần nhất</h3>
+        {% for lg in recent_logs %}
+        <div class="sync-item" style="margin-top:8px;">
+            <div><strong class="manage-zh">{{ lg.item_label }}</strong><div class="muted-small">{{ lg.created_at.strftime("%H:%M %d/%m") }} • {{ lg.mode }}</div></div>
+            <span class="status-pill {{ 'status-active' if lg.is_correct else 'status-locked' }}">{{ lg.score }}%</span>
+        </div>
+        {% else %}<p class="muted-small">Chưa có hoạt động luyện tập nào.</p>{% endfor %}
+    </div>
+</div>
+{% endblock %}

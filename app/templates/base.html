@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token }}">
+    <meta name="theme-color" content="#10b981">
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
     <title>{% block title %}{{ app_name }} • Luyện Viết &amp; Học Từ Vựng{% endblock %}</title>
     {% if favicon_file %}
     <link rel="icon" type="{{ favicon_mime }}" href="{{ url_for('static', filename=favicon_file) }}">
@@ -35,20 +37,14 @@
                     {% if mascot_file %}
                         <img src="{{ url_for('static', filename=mascot_file) }}" alt="{{ app_name }}" class="mascot-img">
                     {% else %}
-                        <svg viewBox="0 0 36 36" class="mascot-svg" aria-hidden="true">
-                            <rect width="36" height="36" rx="10" fill="#FDBA74"/>
-                            <circle cx="11" cy="11" r="4" fill="#9A3412"/><circle cx="25" cy="11" r="4" fill="#9A3412"/>
-                            <circle cx="18" cy="19" r="10" fill="#EA580C"/><ellipse cx="18" cy="22" rx="6" ry="4.5" fill="#FFEDD5"/>
-                            <circle cx="14.5" cy="17.5" r="1.5" fill="#1E293B"/><circle cx="21.5" cy="17.5" r="1.5" fill="#1E293B"/>
-                            <path d="M16.5 21.5 Q18 23 19.5 21.5" stroke="#7C2D12" stroke-width="1.5" fill="none" stroke-linecap="round"/>
-                        </svg>
+                        <i class="bi bi-mortarboard-fill"></i>
                     {% endif %}
                 </span>
                 <span class="brand-text">{{ app_name }}</span>
             </a>
 
-            <!-- THANH DIEU KHIEN DOC TU DONG & CO CHU HAN -->
-            <div class="speech-quick-bar hide-sm" title="Cài đặt đọc tiếng Trung & cỡ chữ">
+            <!-- THANH DIEU KHIEN GOOGLE TTS & CO CHU (DESKTOP) -->
+            <div class="speech-quick-bar hide-sm" title="Giọng đọc Google TTS & cỡ chữ Hán">
                 <button type="button" class="speech-toggle-pill" id="globalAutoSpeakBtn" onclick="toggleAutoSpeak()">
                     <i class="bi bi-volume-up-fill"></i>
                     <span id="autoSpeakLabel">Tự đọc: Bật</span>
@@ -58,15 +54,24 @@
                     <option value="0.9">Chuẩn</option>
                     <option value="1.15">1.15x Nhanh</option>
                 </select>
-                <button type="button" class="speech-size-btn" id="hanziSizeBtn" onclick="toggleHanziSize()" title="Đổi cỡ chữ Hán">
-                    字+
-                </button>
+                <button type="button" class="speech-size-btn" id="hanziSizeBtn" onclick="toggleHanziSize()" title="Đổi cỡ chữ Hán">字+</button>
             </div>
         </div>
 
         <div class="topbar-right">
+            <!-- TIM KIEM NHANH CTRL+K -->
+            <button type="button" class="quick-search-trigger" onclick="openQuickSearch()" title="Tìm nhanh bài học, từ vựng, ngữ pháp (Ctrl+K)">
+                <i class="bi bi-search"></i>
+                <span class="hide-sm">Tìm nhanh</span>
+                <kbd class="hide-sm">Ctrl K</kbd>
+            </button>
+
+            <!-- NUT CAI DAT GIONG DOC TREN DIEN THOAI -->
+            <button type="button" class="notif-bell-btn show-sm-only" onclick="openModal('mobileAudioModal')" title="Cài đặt giọng đọc & cỡ chữ">
+                <i class="bi bi-volume-up-fill"></i>
+            </button>
+
             {% if current_user.is_authenticated %}
-            <!-- CHUONG THONG BAO POP-UP -->
             <div class="notif-anchor">
                 <button type="button" class="notif-bell-btn" id="notifBellBtn" onclick="toggleNotifPopup(event)" title="Thông báo">
                     <i class="bi bi-bell-fill"></i>
@@ -76,7 +81,7 @@
                 <div class="notif-popover" id="notifPopover">
                     <div class="notif-pop-head">
                         <strong><i class="bi bi-bell"></i> Thông báo</strong>
-                        <button type="button" class="link-xs-btn" onclick="markAllNotifsRead()">Đánh dấu đã đọc hết</button>
+                        <button type="button" class="link-xs-btn" onclick="markAllNotifsRead()">Đọc hết</button>
                     </div>
                     <div class="notif-pop-list" id="notifPopList">
                         {% if recent_notifs %}
@@ -104,12 +109,15 @@
                             <div class="notif-empty">Chưa có thông báo nào.</div>
                         {% endif %}
                     </div>
+                    <div class="notif-pop-foot">
+                        <a href="{{ url_for('community.notifications_archive') }}">Xem toàn bộ kho thông báo →</a>
+                    </div>
                 </div>
             </div>
             {% endif %}
 
             <div class="streak-pill" title="Chuỗi ngày học liên tục"><i class="bi bi-fire"></i><strong id="globalStreak">{{ current_user.active_streak if current_user.is_authenticated else 0 }}</strong></div>
-            <a href="{{ url_for('practice.write_studio') }}" class="cta-gold-btn"><i class="bi bi-vector-pen"></i><span>LUYỆN VIẾT</span></a>
+            <a href="{{ url_for('practice.write_studio', scope='unmastered') }}" class="cta-gold-btn"><i class="bi bi-vector-pen"></i><span>LUYỆN VIẾT</span></a>
             {% if current_user.is_authenticated %}
                 <a href="{{ url_for('auth.logout') }}" class="ghost-btn hide-sm"><i class="bi bi-box-arrow-right"></i> Đăng xuất</a>
             {% else %}
@@ -136,14 +144,16 @@
                     <span class="nav-ic-box ic-amber"><i class="bi bi-lightning-charge-fill"></i></span><span class="nav-label">Game phản xạ</span>
                 </a>
 
-                <div class="nav-group {% if request.endpoint in ['practice.write_studio', 'practice.sentence_practice', 'practice.flashcards', 'main.analytics'] %}open{% endif %}" id="navSummaryGroup">
+                <div class="nav-group {% if request.endpoint in ['practice.write_studio', 'practice.sentence_practice', 'practice.exam_room', 'practice.exam_review', 'practice.flashcards', 'main.analytics', 'main.history'] %}open{% endif %}" id="navSummaryGroup">
                     <button type="button" class="nav-item nav-dropdown-toggle" onclick="toggleNavGroup('navSummaryGroup')">
-                        <span class="nav-ic-box ic-indigo"><i class="bi bi-layers-fill"></i></span><span class="nav-label">Tổng hợp</span><i class="bi bi-chevron-down nav-chevron"></i>
+                        <span class="nav-ic-box ic-indigo"><i class="bi bi-layers-fill"></i></span><span class="nav-label">Luyện tập &amp; Lịch sử</span><i class="bi bi-chevron-down nav-chevron"></i>
                     </button>
                     <div class="nav-submenu">
                         <a href="{{ url_for('practice.write_studio') }}" class="nav-subitem {% if request.endpoint == 'practice.write_studio' %}active{% endif %}"><i class="bi bi-vector-pen"></i> Phòng luyện viết</a>
                         <a href="{{ url_for('practice.sentence_practice') }}" class="nav-subitem {% if request.endpoint == 'practice.sentence_practice' %}active{% endif %}"><i class="bi bi-puzzle-fill"></i> Ghép câu HSK 3</a>
+                        <a href="{{ url_for('practice.exam_room') }}" class="nav-subitem {% if request.endpoint in ['practice.exam_room', 'practice.exam_review'] %}active{% endif %}"><i class="bi bi-clipboard2-check-fill"></i> Thi thử HSK 3</a>
                         <a href="{{ url_for('practice.flashcards') }}" class="nav-subitem {% if request.endpoint == 'practice.flashcards' %}active{% endif %}"><i class="bi bi-card-heading"></i> Flashcard 3D SRS</a>
+                        <a href="{{ url_for('main.history') }}" class="nav-subitem {% if request.endpoint == 'main.history' %}active{% endif %}"><i class="bi bi-calendar3"></i> Lịch sử &amp; Điểm danh</a>
                         <a href="{{ url_for('main.analytics') }}" class="nav-subitem {% if request.endpoint == 'main.analytics' %}active{% endif %}"><i class="bi bi-bar-chart-line-fill"></i> Phân tích &amp; Từ khó</a>
                     </div>
                 </div>
@@ -158,7 +168,7 @@
 
                 {% if current_user.is_authenticated and current_user.is_admin %}
                 <div class="nav-divider">Quản trị</div>
-                <a href="{{ url_for('admin.dashboard') }}" class="nav-item {% if request.endpoint == 'admin.dashboard' %}active{% endif %}">
+                <a href="{{ url_for('admin.dashboard') }}" class="nav-item {% if request.endpoint in ['admin.dashboard', 'admin.user_detail'] %}active{% endif %}">
                     <span class="nav-ic-box ic-coral"><i class="bi bi-shield-lock-fill"></i></span>
                     <span class="nav-label">Quản trị Admin</span>
                     {% if pending_fb_count > 0 %}<span class="nav-pill-count">{{ pending_fb_count }}</span>{% endif %}
@@ -213,6 +223,41 @@
         </main>
     </div>
 
+    <!-- MODAL TIM KIEM NHANH CTRL+K -->
+    <div class="modal-backdrop" id="quickSearchModal">
+        <div class="modal-box" style="max-width:580px;">
+            <div class="modal-head">
+                <h3><i class="bi bi-search text-green"></i> Tìm nhanh bài học, từ vựng &amp; ngữ pháp</h3>
+                <button type="button" onclick="closeModal('quickSearchModal')"><i class="bi bi-x-lg"></i></button>
+            </div>
+            <input type="text" id="quickSearchInput" placeholder="Gõ chữ Hán, Pinyin, nghĩa Việt hoặc 'Bài 11'..." autocomplete="off">
+            <div id="quickSearchResults" class="qs-results-wrap" style="margin-top:12px;">
+                <p class="muted-small">Nhập từ khóa để tra cứu ngay trong toàn bộ học liệu của bạn.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL CAI DAT GIONG DOC DI DONG -->
+    <div class="modal-backdrop" id="mobileAudioModal">
+        <div class="modal-box" style="max-width:380px;">
+            <div class="modal-head">
+                <h3><i class="bi bi-volume-up-fill text-green"></i> Giọng đọc Google &amp; Cỡ chữ</h3>
+                <button type="button" onclick="closeModal('mobileAudioModal')"><i class="bi bi-x-lg"></i></button>
+            </div>
+            <div class="stack-form">
+                <button type="button" class="btn-outline full-width" id="mobileAutoSpeakBtn" onclick="toggleAutoSpeak()">Tự đọc: Bật</button>
+                <label>Tốc độ giọng đọc tiếng Trung
+                    <select id="mobileSpeechRate" onchange="changeSpeechRate(this.value)">
+                        <option value="0.75">0.75x Chậm rõ chữ</option>
+                        <option value="0.9">Chuẩn tự nhiên</option>
+                        <option value="1.15">1.15x Nhanh</option>
+                    </select>
+                </label>
+                <button type="button" class="btn-outline full-width" onclick="toggleHanziSize()">Đổi cỡ chữ Hán (Vừa / Lớn)</button>
+            </div>
+        </div>
+    </div>
+
     <!-- POP-UP XEM CHI TIET THONG BAO -->
     <div class="modal-backdrop" id="notifDetailModal">
         <div class="modal-box">
@@ -221,22 +266,18 @@
                 <button type="button" onclick="closeModal('notifDetailModal')"><i class="bi bi-x-lg"></i></button>
             </div>
             <div class="muted-small" id="ndTime" style="margin-bottom: 10px;"></div>
-            <div id="ndImageWrap" style="display:none; margin-bottom:12px;">
-                <img id="ndImage" src="" alt="Ảnh thông báo" style="max-width:100%; border-radius:12px;">
-            </div>
+            <div id="ndImageWrap" style="display:none; margin-bottom:12px;"><img id="ndImage" src="" alt="Ảnh thông báo" style="max-width:100%; border-radius:12px;"></div>
             <div id="ndContent" style="white-space: pre-line; font-size:0.94rem; line-height:1.6;"></div>
-            <div id="ndActionWrap" style="margin-top:16px; display:none;">
-                <a id="ndActionLink" href="#" class="btn-primary full-width">Mở nội dung liên quan</a>
-            </div>
+            <div id="ndActionWrap" style="margin-top:16px; display:none;"><a id="ndActionLink" href="#" class="btn-primary full-width">Mở nội dung liên quan</a></div>
         </div>
     </div>
 
     <nav class="mobile-bottom-nav">
         <a href="{{ url_for('main.index') }}" class="{% if request.endpoint == 'main.index' %}active{% endif %}"><i class="bi bi-house-door-fill"></i><small>Trang chủ</small></a>
         <a href="{{ url_for('main.lessons') }}" class="{% if request.endpoint in ['main.lessons', 'main.lesson_detail'] %}active{% endif %}"><i class="bi bi-grid-fill"></i><small>Bài học</small></a>
-        <a href="{{ url_for('practice.write_studio') }}" class="{% if request.endpoint == 'practice.write_studio' %}active{% endif %}"><i class="bi bi-vector-pen"></i><small>Viết nét</small></a>
-        <a href="{{ url_for('practice.flashcards') }}" class="{% if request.endpoint == 'practice.flashcards' %}active{% endif %}"><i class="bi bi-card-heading"></i><small>Thẻ</small></a>
-        <a href="{{ url_for('community.feedback_page') }}" class="{% if request.endpoint == 'community.feedback_page' %}active{% endif %}"><i class="bi bi-chat-square-text-fill"></i><small>Phản hồi</small></a>
+        <a href="{{ url_for('practice.write_studio', scope='unmastered') }}" class="{% if request.endpoint == 'practice.write_studio' %}active{% endif %}"><i class="bi bi-vector-pen"></i><small>Viết nét</small></a>
+        <a href="{{ url_for('practice.exam_room') }}" class="{% if request.endpoint in ['practice.exam_room', 'practice.exam_review'] %}active{% endif %}"><i class="bi bi-clipboard2-check-fill"></i><small>Thi thử</small></a>
+        <a href="{{ url_for('main.history') }}" class="{% if request.endpoint == 'main.history' %}active{% endif %}"><i class="bi bi-calendar3"></i><small>Lịch sử</small></a>
     </nav>
 
     <div class="floating-toast-area" id="floatingToastArea"></div>

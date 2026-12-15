@@ -1,6 +1,8 @@
+import calendar
 import csv
 import io
 import json
+import random
 from datetime import datetime, date, timedelta, timezone
 from sqlalchemy import func, or_
 from app.extensions import db
@@ -14,6 +16,7 @@ from app.models.curriculum import (
     UserWordProgress,
     DailyActivity,
 )
+from app.models.community import PracticeLog, ExamAttempt
 
 
 def _utc_now_naive() -> datetime:
@@ -102,11 +105,90 @@ def _flatten_dialogues(entry: dict) -> list[dict]:
 
 class StudyService:
     @staticmethod
+    def is_admin(user: User | None) -> bool:
+        return bool(user and getattr(user, "is_authenticated", False) and user.is_admin)
+
+    @staticmethod
+    def can_access_lesson(user: User | None, lesson: Lesson) -> bool:
+        if StudyService.is_admin(user):
+            return True
+        if not lesson.is_published:
+            return False
+        if lesson.course and not lesson.course.is_published:
+            return False
+        return True
+
+    @staticmethod
+    def can_access_word(user: User | None, word: VocabWord) -> bool:
+        if StudyService.is_admin(user):
+            return True
+        if word.lesson and not StudyService.can_access_lesson(user, word.lesson):
+            return False
+        if not word.is_custom:
+            return True
+        return bool(user and getattr(user, "is_authenticated", False) and word.owner_user_id == user.id)
+
+    @staticmethod
     def get_user_progress_map(user_id: int | None) -> dict[int, UserWordProgress]:
         if not user_id:
             return {}
         rows = UserWordProgress.query.filter_by(user_id=user_id).all()
         return {r.word_id: r for r in rows}
+
+    @staticmethod
+    def get_visible_lessons(user: User | None, course_id: int | None = None) -> list[Lesson]:
+        q = Lesson.query
+        if course_id:
+            q = q.filter_by(course_id=course_id)
+        lessons = q.order_by(Lesson.course_id.asc(), Lesson.lesson_number.asc()).all()
+        if StudyService.is_admin(user):
+            return lessons
+        return [ls for ls in lessons if StudyService.can_access_lesson(user, ls)]
+
+    @staticmethod
+    def get_visible_words(
+        user_id: int | None,
+        lesson_id: int | None = None,
+        scope: str = "all",
+        include_hidden: bool = False,
+    ) -> list[VocabWord]:
+        query = VocabWord.query.join(Lesson, VocabWord.lesson_id == Lesson.id).outerjoin(Course, Lesson.course_id == Course.id)
+        if lesson_id:
+            query = query.filter(VocabWord.lesson_id == lesson_id)
+        if not include_hidden:
+            query = query.filter(Lesson.is_published.is_(True), or_(Lesson.course_id.is_(None), Course.is_published.is_(True)))
+        if user_id:
+            query = query.filter(or_(VocabWord.is_custom.is_(False), VocabWord.owner_user_id == user_id))
+        else:
+            query = query.filter(VocabWord.is_custom.is_(False))
+
+        words = query.order_by(VocabWord.lesson_id.asc(), VocabWord.id.asc()).all()
+        if not user_id or scope == "all":
+            return words
+
+        pmap = StudyService.get_user_progress_map(user_id)
+        now_naive = _utc_now_naive()
+
+        if scope == "bookmarked":
+            return [w for w in words if pmap.get(w.id) and pmap[w.id].is_bookmarked]
+        if scope == "mastered":
+            return [w for w in words if pmap.get(w.id) and pmap[w.id].status == "mastered"]
+        if scope == "unmastered":
+            unmastered = [w for w in words if not (pmap.get(w.id) and pmap[w.id].status == "mastered")]
+            unmastered.sort(key=lambda w: (-(pmap[w.id].wrong_count if w.id in pmap else 0), pmap[w.id].mastery_level if w.id in pmap else -1, w.id))
+            return unmastered
+        if scope == "due":
+            result = []
+            for w in words:
+                p = pmap.get(w.id)
+                if not p or p.next_review_at is None:
+                    result.append(w)
+                else:
+                    nr = p.next_review_at.replace(tzinfo=None) if p.next_review_at.tzinfo else p.next_review_at
+                    if nr <= now_naive:
+                        result.append(w)
+            return result
+        return words
 
     @staticmethod
     def perform_daily_checkin(user: User) -> dict:
@@ -142,6 +224,18 @@ class StudyService:
         user.xp = (user.xp or 0) + xp_delta
         act.coins_earned = (act.coins_earned or 0) + coins_delta
         act.xp_earned = (act.xp_earned or 0) + xp_delta
+
+        db.session.add(
+            PracticeLog(
+                user_id=user.id,
+                mode="checkin",
+                item_label=f"Điểm danh ngày {today.strftime('%d/%m/%Y')} (Chuỗi {user.streak_days} ngày)",
+                score=100,
+                is_correct=True,
+                xp_earned=xp_delta,
+                coins_earned=coins_delta,
+            )
+        )
         db.session.commit()
 
         return {
@@ -161,7 +255,6 @@ class StudyService:
         scramble_items: list[dict] = []
         fill_items: list[dict] = []
         seen_sentences: set[str] = set()
-
         known_tokens = sorted({w.hanzi.strip() for w in words if w.hanzi and len(w.hanzi.strip()) >= 1}, key=len, reverse=True)
 
         def _split_chinese_chunks(sentence: str) -> list[str]:
@@ -241,85 +334,306 @@ class StudyService:
                         )
 
         return {"scramble": scramble_items, "fill": fill_items}
-    @staticmethod
-    def is_admin(user: User | None) -> bool:
-        return bool(user and getattr(user, "is_authenticated", False) and user.is_admin)
 
     @staticmethod
-    def can_access_lesson(user: User | None, lesson: Lesson) -> bool:
-        if StudyService.is_admin(user):
-            return True
-        if not lesson.is_published:
-            return False
-        if lesson.course and not lesson.course.is_published:
-            return False
-        return True
+    def build_mock_exam(user: User | None, lesson_id: int | None = None, count: int = 12) -> list[dict]:
+        is_adm = StudyService.is_admin(user)
+        uid = user.id if (user and getattr(user, "is_authenticated", False)) else None
+        words = StudyService.get_visible_words(uid, lesson_id=lesson_id, scope="all", include_hidden=is_adm)
+        if len(words) < 4:
+            return []
+
+        count = min(20, max(6, int(count)))
+        listen_n = max(2, count // 3)
+        read_n = max(2, count // 3)
+        write_n = max(2, count - listen_n - read_n)
+
+        shuffled = list(words)
+        random.shuffle(shuffled)
+        questions: list[dict] = []
+
+        # 1. Nghe hieu (Google TTS -> chon nghia)
+        for w in shuffled[:listen_n]:
+            others = [x for x in words if x.id != w.id]
+            distractors = random.sample(others, min(3, len(others)))
+            opts = [w.meaning_vi] + [d.meaning_vi for d in distractors]
+            random.shuffle(opts)
+            questions.append(
+                {
+                    "section": "Nghe hiểu",
+                    "type": "listen",
+                    "word_id": w.id,
+                    "audio_text": w.example_zh if w.example_zh else w.hanzi,
+                    "prompt": f"Nghe phát âm tiếng Trung và chọn nghĩa đúng của từ '{w.hanzi}'",
+                    "hanzi_hint": w.hanzi,
+                    "pinyin": w.pinyin,
+                    "options": opts,
+                    "answer": w.meaning_vi,
+                }
+            )
+
+        # 2. Doc hieu (Chon chu Han theo nghia / ngu canh)
+        read_pool = shuffled[listen_n : listen_n + read_n] or shuffled[:read_n]
+        for w in read_pool:
+            others = [x for x in words if x.id != w.id]
+            distractors = random.sample(others, min(3, len(others)))
+            opts = [w.hanzi] + [d.hanzi for d in distractors]
+            random.shuffle(opts)
+            prompt = f"Chọn chữ Hán đúng nghĩa: “{w.meaning_vi}” ({w.pinyin})"
+            if w.example_zh and w.hanzi in w.example_zh:
+                prompt = f"Điền từ phù hợp vào câu: {w.example_zh.replace(w.hanzi, '（  ）', 1)} — {w.example_vi or w.meaning_vi}"
+            questions.append(
+                {
+                    "section": "Đọc hiểu",
+                    "type": "read",
+                    "word_id": w.id,
+                    "prompt": prompt,
+                    "hanzi_hint": w.hanzi,
+                    "pinyin": w.pinyin,
+                    "options": opts,
+                    "answer": w.hanzi,
+                }
+            )
+
+        # 3. Viet HSK 3 (Dien chu Han theo Pinyin & nghia)
+        write_pool = shuffled[listen_n + read_n : listen_n + read_n + write_n] or shuffled[:write_n]
+        for w in write_pool:
+            ctx = w.example_zh.replace(w.hanzi, " ______ ", 1) if (w.example_zh and w.hanzi in w.example_zh) else f"Gõ chữ Hán cho: {w.pinyin}"
+            questions.append(
+                {
+                    "section": "Viết Hán tự",
+                    "type": "write",
+                    "word_id": w.id,
+                    "prompt": ctx,
+                    "sub_hint": f"Pinyin: {w.pinyin} • Nghĩa: {w.meaning_vi}",
+                    "hanzi_hint": w.hanzi,
+                    "pinyin": w.pinyin,
+                    "answer": w.hanzi,
+                }
+            )
+
+        return questions
 
     @staticmethod
-    def can_access_word(user: User | None, word: VocabWord) -> bool:
-        if StudyService.is_admin(user):
-            return True
-        if word.lesson and not StudyService.can_access_lesson(user, word.lesson):
-            return False
-        if not word.is_custom:
-            return True
-        return bool(user and getattr(user, "is_authenticated", False) and word.owner_user_id == user.id)
+    def save_exam_attempt(
+        user: User,
+        title: str,
+        lesson_id: int | None,
+        duration_seconds: int,
+        items: list[dict],
+    ) -> dict:
+        total = len(items)
+        if total == 0:
+            return {"ok": False, "error": "Bài thi không có câu hỏi."}
+
+        correct = 0
+        cleaned_details = []
+        for it in items:
+            user_ans = str(it.get("user_answer") or "").strip()
+            expected = str(it.get("answer") or "").strip()
+            is_ok = user_ans == expected and bool(expected)
+            if is_ok:
+                correct += 1
+            cleaned_details.append(
+                {
+                    "section": str(it.get("section") or ""),
+                    "type": str(it.get("type") or ""),
+                    "word_id": int(it.get("word_id") or 0),
+                    "prompt": str(it.get("prompt") or ""),
+                    "hanzi_hint": str(it.get("hanzi_hint") or ""),
+                    "pinyin": str(it.get("pinyin") or ""),
+                    "answer": expected,
+                    "user_answer": user_ans,
+                    "is_correct": is_ok,
+                }
+            )
+
+        score_pct = round((correct / total) * 100)
+        attempt = ExamAttempt(
+            user_id=user.id,
+            lesson_id=lesson_id,
+            title=str(title or "Kiểm tra tổng hợp HSK 3")[:200],
+            total_questions=total,
+            correct_count=correct,
+            score_pct=score_pct,
+            duration_seconds=max(1, int(duration_seconds or 1)),
+            details_json=json.dumps(cleaned_details, ensure_ascii=False),
+        )
+        db.session.add(attempt)
+
+        xp_delta = max(10, correct * 6)
+        coins_delta = max(5, correct * 2)
+        user.xp = (user.xp or 0) + xp_delta
+        user.coins = (user.coins or 0) + coins_delta
+        user.touch_streak()
+
+        today = date.today()
+        act = DailyActivity.query.filter_by(user_id=user.id, study_date=today).first()
+        if not act:
+            act = DailyActivity(user_id=user.id, study_date=today)
+            db.session.add(act)
+        act.words_practiced = (act.words_practiced or 0) + total
+        act.correct_answers = (act.correct_answers or 0) + correct
+        act.xp_earned = (act.xp_earned or 0) + xp_delta
+        act.coins_earned = (act.coins_earned or 0) + coins_delta
+
+        db.session.add(
+            PracticeLog(
+                user_id=user.id,
+                lesson_id=lesson_id,
+                mode="exam",
+                item_label=f"{attempt.title} ({correct}/{total})",
+                score=score_pct,
+                is_correct=score_pct >= 60,
+                xp_earned=xp_delta,
+                coins_earned=coins_delta,
+            )
+        )
+        db.session.commit()
+        return {
+            "ok": True,
+            "attempt_id": attempt.id,
+            "score_pct": score_pct,
+            "correct": correct,
+            "total": total,
+            "xp_delta": xp_delta,
+            "coins_delta": coins_delta,
+        }
 
     @staticmethod
-    def get_visible_lessons(user: User | None, course_id: int | None = None) -> list[Lesson]:
-        q = Lesson.query
-        if course_id:
-            q = q.filter_by(course_id=course_id)
-        lessons = q.order_by(Lesson.course_id.asc(), Lesson.lesson_number.asc()).all()
-        if StudyService.is_admin(user):
-            return lessons
-        return [ls for ls in lessons if StudyService.can_access_lesson(user, ls)]
+    def get_monthly_calendar(user: User, year: int, month: int) -> dict:
+        today = date.today()
+        year = min(2099, max(2020, int(year)))
+        month = min(12, max(1, int(month)))
+        first_day = date(year, month, 1)
+        last_dom = calendar.monthrange(year, month)[1]
+        last_day = date(year, month, last_dom)
 
-    @staticmethod
-    def get_visible_words(
-        user_id: int | None,
-        lesson_id: int | None = None,
-        scope: str = "all",
-        include_hidden: bool = False,
-    ) -> list[VocabWord]:
-        query = VocabWord.query.join(Lesson, VocabWord.lesson_id == Lesson.id).outerjoin(Course, Lesson.course_id == Course.id)
-        if lesson_id:
-            query = query.filter(VocabWord.lesson_id == lesson_id)
-        if not include_hidden:
-            query = query.filter(Lesson.is_published.is_(True), or_(Lesson.course_id.is_(None), Course.is_published.is_(True)))
-        if user_id:
-            query = query.filter(or_(VocabWord.is_custom.is_(False), VocabWord.owner_user_id == user_id))
-        else:
-            query = query.filter(VocabWord.is_custom.is_(False))
+        acts = DailyActivity.query.filter(
+            DailyActivity.user_id == user.id,
+            DailyActivity.study_date >= first_day,
+            DailyActivity.study_date <= last_day,
+        ).all()
+        act_map = {a.study_date: a for a in acts}
 
-        words = query.order_by(VocabWord.lesson_id.asc(), VocabWord.id.asc()).all()
-        if not user_id or scope == "all":
-            return words
+        cal = calendar.Calendar(firstweekday=0)
+        weeks = []
+        active_days = 0
+        month_words = 0
+        month_xp = 0
 
-        rows = UserWordProgress.query.filter_by(user_id=user_id).all()
-        pmap = {r.word_id: r for r in rows}
-        now_naive = _utc_now_naive()
-
-        if scope == "bookmarked":
-            return [w for w in words if pmap.get(w.id) and pmap[w.id].is_bookmarked]
-        if scope == "mastered":
-            return [w for w in words if pmap.get(w.id) and pmap[w.id].status == "mastered"]
-        if scope == "unmastered":
-            unmastered = [w for w in words if not (pmap.get(w.id) and pmap[w.id].status == "mastered")]
-            unmastered.sort(key=lambda w: (-(pmap[w.id].wrong_count if w.id in pmap else 0), pmap[w.id].mastery_level if w.id in pmap else -1, w.id))
-            return unmastered
-        if scope == "due":
-            result = []
-            for w in words:
-                p = pmap.get(w.id)
-                if not p or p.next_review_at is None:
-                    result.append(w)
+        for week in cal.monthdatescalendar(year, month):
+            row = []
+            for d in week:
+                in_month = d.month == month
+                a = act_map.get(d) if in_month else None
+                cnt = int(a.words_practiced or 0) if a else 0
+                checked = bool(a.checked_in) if a else False
+                xp_v = int(a.xp_earned or 0) if a else 0
+                if in_month and (checked or cnt > 0):
+                    active_days += 1
+                    month_words += cnt
+                    month_xp += xp_v
+                if cnt >= 25:
+                    lvl = 4
+                elif cnt >= 12:
+                    lvl = 3
+                elif cnt >= 4:
+                    lvl = 2
+                elif cnt > 0 or checked:
+                    lvl = 1
                 else:
-                    nr = p.next_review_at.replace(tzinfo=None) if p.next_review_at.tzinfo else p.next_review_at
-                    if nr <= now_naive:
-                        result.append(w)
-            return result
-        return words
+                    lvl = 0
+                row.append(
+                    {
+                        "day": d.day,
+                        "in_month": in_month,
+                        "is_today": d == today,
+                        "checked_in": checked,
+                        "words": cnt,
+                        "xp": xp_v,
+                        "level": lvl,
+                        "date_str": d.strftime("%d/%m/%Y"),
+                    }
+                )
+            weeks.append(row)
+
+        prev_y, prev_m = (year - 1, 12) if month == 1 else (year, month - 1)
+        next_y, next_m = (year + 1, 1) if month == 12 else (year, month + 1)
+
+        return {
+            "year": year,
+            "month": month,
+            "weeks": weeks,
+            "active_days": active_days,
+            "month_words": month_words,
+            "month_xp": month_xp,
+            "prev_year": prev_y,
+            "prev_month": prev_m,
+            "next_year": next_y,
+            "next_month": next_m,
+        }
+
+    @staticmethod
+    def global_search(user: User | None, q: str) -> dict:
+        kw = (q or "").strip()
+        if not kw:
+            return {"lessons": [], "words": [], "grammars": []}
+        kw_low = kw.lower()
+
+        visible_lessons = StudyService.get_visible_lessons(user)
+        vis_ids = [ls.id for ls in visible_lessons]
+        is_adm = StudyService.is_admin(user)
+        uid = user.id if (user and getattr(user, "is_authenticated", False)) else None
+
+        matched_lessons = [
+            {
+                "id": ls.id,
+                "lesson_number": ls.lesson_number,
+                "title_zh": ls.title_zh,
+                "title_vi": ls.title_vi,
+                "url": f"/lessons/{ls.id}",
+            }
+            for ls in visible_lessons
+            if kw in ls.title_zh
+            or kw_low in (ls.title_pinyin or "").lower()
+            or kw_low in (ls.title_vi or "").lower()
+            or kw_low in (ls.grammar_focus or "").lower()
+            or f"bài {ls.lesson_number}" in kw_low
+        ][:6]
+
+        all_words = StudyService.get_visible_words(uid, include_hidden=is_adm)
+        matched_words = [
+            {
+                "id": w.id,
+                "hanzi": w.hanzi,
+                "pinyin": w.pinyin,
+                "meaning_vi": w.meaning_vi,
+                "lesson_number": w.lesson.lesson_number if w.lesson else 0,
+                "url": f"/practice/write?lesson_id={w.lesson_id}&word_id={w.id}",
+            }
+            for w in all_words
+            if kw in w.hanzi or kw_low in (w.pinyin or "").lower() or kw_low in (w.meaning_vi or "").lower()
+        ][:8]
+
+        matched_grammars = []
+        if vis_ids:
+            gps = GrammarPoint.query.filter(GrammarPoint.lesson_id.in_(vis_ids)).all()
+            for g in gps:
+                if kw_low in (g.title or "").lower() or kw_low in (g.pattern or "").lower() or kw in (g.example_zh or ""):
+                    matched_grammars.append(
+                        {
+                            "id": g.id,
+                            "title": g.title,
+                            "pattern": g.pattern,
+                            "lesson_number": g.lesson.lesson_number if g.lesson else 0,
+                            "url": f"/lessons/{g.lesson_id}#tabGrammar",
+                        }
+                    )
+                    if len(matched_grammars) >= 5:
+                        break
+
+        return {"lessons": matched_lessons, "words": matched_words, "grammars": matched_grammars}
 
     @staticmethod
     def get_dashboard_stats(user: User | None, course_id: int | None = None) -> dict:
@@ -334,11 +648,7 @@ class StudyService:
         scoped_words = [w for w in words if w.lesson_id in lesson_ids] if course_id else words
         total_words = len(scoped_words)
 
-        progress_map: dict[int, UserWordProgress] = {}
-        if user_id:
-            rows = UserWordProgress.query.filter_by(user_id=user_id).all()
-            progress_map = {r.word_id: r for r in rows}
-
+        progress_map = StudyService.get_user_progress_map(user_id)
         now_naive = _utc_now_naive()
         mastered_count = 0
         learning_count = 0
@@ -384,23 +694,8 @@ class StudyService:
         for i, lbl in enumerate(["T2", "T3", "T4", "T5", "T6", "T7", "CN"]):
             d = monday + timedelta(days=i)
             done = d in active_dates
-            if done:
-                state = "done"
-            elif d == today:
-                state = "today_pending"
-            elif d < today:
-                state = "missed"
-            else:
-                state = "future"
-            week_days.append(
-                {
-                    "label": lbl,
-                    "date_str": d.strftime("%d/%m"),
-                    "is_today": d == today,
-                    "done": done,
-                    "state": state,
-                }
-            )
+            state = "done" if done else ("today_pending" if d == today else ("missed" if d < today else "future"))
+            week_days.append({"label": lbl, "date_str": d.strftime("%d/%m"), "is_today": d == today, "done": done, "state": state})
 
         g_counts = dict(db.session.query(GrammarPoint.lesson_id, func.count(GrammarPoint.id)).group_by(GrammarPoint.lesson_id).all())
         d_counts = dict(db.session.query(DialogueLine.lesson_id, func.count(func.distinct(DialogueLine.section_title))).group_by(DialogueLine.lesson_id).all())
@@ -510,6 +805,20 @@ class StudyService:
         act.coins_earned = (act.coins_earned or 0) + coins_delta
         act.xp_earned = (act.xp_earned or 0) + xp_delta
 
+        db.session.add(
+            PracticeLog(
+                user_id=user.id,
+                word_id=word.id,
+                lesson_id=word.lesson_id,
+                mode=str(mode or "write")[:30],
+                item_label=f"{word.hanzi} ({word.pinyin}) — {word.meaning_vi}"[:160],
+                score=clean_score,
+                is_correct=(quality >= 2),
+                xp_earned=xp_delta,
+                coins_earned=coins_delta,
+            )
+        )
+
         db.session.commit()
         goal = user.daily_goal or 15
         return {
@@ -521,7 +830,7 @@ class StudyService:
             "xp": user.xp,
             "level": user.level,
             "level_progress": user.level_progress,
-            "streak": user.streak_days,
+            "streak": user.active_streak,
             "today_practiced": act.words_practiced,
             "daily_goal": goal,
             "goal_pct": min(100, round((act.words_practiced / goal) * 100)),
@@ -768,9 +1077,8 @@ class StudyService:
             words_in = [w for w in (entry.get("words") or []) if isinstance(w, dict) and str(w.get("hanzi") or "").strip() and str(w.get("meaning_vi") or "").strip()]
             existing_hanzi = {w.hanzi for w in existing_ls.words.all()} if existing_ls else set()
             w_new = sum(1 for w in words_in if str(w.get("hanzi")).strip() not in existing_hanzi)
-            w_dup = len(words_in) - w_new
             stats["words_new"] += w_new
-            stats["words_existing"] += w_dup
+            stats["words_existing"] += len(words_in) - w_new
 
             grammars_in = [g for g in (entry.get("grammar_points") or []) if isinstance(g, dict) and str(g.get("title") or "").strip()]
             dialogues_in = entry.get("_flat_dialogues") or []
@@ -791,15 +1099,9 @@ class StudyService:
             )
 
         if conflict_mode == "replace" and stats["lessons_existing"] > 0:
-            warnings.append("Chế độ 'Ghi đè sạch' sẽ thay mới hoàn toàn ngữ pháp, bài khóa và từ công khai của các bài đã tồn tại trong tệp này.")
+            warnings.append("Chế độ 'Ghi đè sạch' sẽ thay mới hoàn toàn ngữ pháp, bài khóa và từ công khai của các bài đã tồn tại.")
 
-        return {
-            "ok": True,
-            "errors": [],
-            "warnings": warnings,
-            "stats": stats,
-            "lessons_preview": lessons_preview,
-        }
+        return {"ok": True, "errors": [], "warnings": warnings, "stats": stats, "lessons_preview": lessons_preview}
 
     @staticmethod
     def bulk_import_data(
@@ -814,13 +1116,7 @@ class StudyService:
             return False, errors[0]
 
         conflict_mode = conflict_mode if conflict_mode in ("update", "skip", "replace") else "update"
-        created_courses = 0
-        created_lessons = 0
-        updated_lessons = 0
-        created_words = 0
-        updated_words = 0
-        created_grammar = 0
-        created_dialogues = 0
+        created_courses = created_lessons = updated_lessons = created_words = updated_words = created_grammar = created_dialogues = 0
 
         try:
             for entry in entries:
@@ -987,11 +1283,7 @@ class StudyService:
                         DialogueLine.query.filter_by(lesson_id=ls.id).delete(synchronize_session=False)
                         db.session.flush()
                     for d in dialogues_in:
-                        dup = DialogueLine.query.filter_by(
-                            lesson_id=ls.id,
-                            section_title=d["section_title"],
-                            line_zh=d["line_zh"],
-                        ).first()
+                        dup = DialogueLine.query.filter_by(lesson_id=ls.id, section_title=d["section_title"], line_zh=d["line_zh"]).first()
                         if dup:
                             if conflict_mode == "update":
                                 dup.context_note = d["context_note"]
@@ -1017,7 +1309,7 @@ class StudyService:
             db.session.commit()
             return (
                 True,
-                f"Nạp hoàn tất: +{created_courses} khóa, +{created_lessons} bài mới ({updated_lessons} bài cập nhật), +{created_words} từ mới ({updated_words} từ cập nhật), +{created_grammar} ngữ pháp, +{created_dialogues} câu bài khóa.",
+                f"Nạp hoàn tất: +{created_courses} khóa, +{created_lessons} bài mới ({updated_lessons} cập nhật), +{created_words} từ mới ({updated_words} cập nhật), +{created_grammar} ngữ pháp, +{created_dialogues} câu bài khóa.",
             )
         except Exception as exc:
             db.session.rollback()
@@ -1038,13 +1330,7 @@ class StudyService:
                 if st not in sec_map:
                     sec_map[st] = {"title": st, "context": d.context_note or "", "lines": []}
                 sec_map[st]["lines"].append(
-                    {
-                        "sort_order": d.sort_order,
-                        "speaker": d.speaker,
-                        "line_zh": d.line_zh,
-                        "line_pinyin": d.line_pinyin,
-                        "line_vi": d.line_vi,
-                    }
+                    {"sort_order": d.sort_order, "speaker": d.speaker, "line_zh": d.line_zh, "line_pinyin": d.line_pinyin, "line_vi": d.line_vi}
                 )
 
             out.append(

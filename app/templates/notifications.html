@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Kho thông báo • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+    <div>
+        <h1><i class="bi bi-bell-fill text-orange"></i> Kho Thông Báo ({{ total }})</h1>
+        <p class="muted-text">Xem lại toàn bộ thông báo từ hệ thống và phản hồi từ Quản trị viên.</p>
+    </div>
+    <div class="header-action-group">
+        <button type="button" class="btn-outline" onclick="markAllNotifsRead().then(() => location.reload())"><i class="bi bi-check2-all"></i> Đọc hết</button>
+        <form method="POST" action="{{ url_for('community.clear_read_notifications') }}" onsubmit="return confirm('Xóa toàn bộ thông báo đã đọc?');">
+            <button type="submit" class="btn-danger-outline"><i class="bi bi-trash3"></i> Dọn tin đã đọc</button>
+        </form>
+    </div>
+</div>
+
+<div class="scope-tabs">
+    <a href="{{ url_for('community.notifications_archive', tab='all') }}" class="scope-tab {% if tab == 'all' %}active{% endif %}">Tất cả</a>
+    <a href="{{ url_for('community.notifications_archive', tab='unread') }}" class="scope-tab {% if tab == 'unread' %}active{% endif %}">Chưa đọc</a>
+    <a href="{{ url_for('community.notifications_archive', tab='system') }}" class="scope-tab {% if tab == 'system' %}active{% endif %}">Hệ thống</a>
+    <a href="{{ url_for('community.notifications_archive', tab='feedback') }}" class="scope-tab {% if tab == 'feedback' %}active{% endif %}">Phản hồi</a>
+</div>
+
+{% if items %}
+<div class="word-list-grid">
+    {% for n in items %}
+    <div class="vocab-row-card {% if not n.is_read %}notif-card-unread{% endif %}" style="cursor:pointer;" onclick='openNotifDetail({{ {
+        "id": n.id,
+        "title": n.title,
+        "content": n.content,
+        "category": n.category,
+        "image_url": url_for("static", filename=n.image_path) if n.image_path else "",
+        "link_url": n.link_url or "",
+        "created_at": n.created_at.strftime("%H:%M %d/%m/%Y") if n.created_at else ""
+    } | tojson }})'>
+        <div class="vocab-main">
+            <div class="notif-ic-dot"><i class="bi {{ 'bi-chat-left-dots-fill' if n.category == 'feedback' else 'bi-megaphone-fill' }}"></i></div>
+            <div>
+                <strong>{{ n.title }}</strong>
+                <div class="muted-small">{{ n.content[:140] }}{% if n.content|length > 140 %}...{% endif %}</div>
+                <div class="muted-small">{{ n.created_at.strftime("%H:%M %d/%m/%Y") if n.created_at else "" }}</div>
+            </div>
+        </div>
+        <span class="status-pill {{ 'status-locked' if not n.is_read else 'status-active' }}">{{ 'Mới' if not n.is_read else 'Đã đọc' }}</span>
+    </div>
+    {% endfor %}
+</div>
+
+{% if total_pages > 1 %}
+<div class="pagination-bar">
+    {% if page > 1 %}<a href="{{ url_for('community.notifications_archive', tab=tab, page=page-1) }}" class="btn-outline-sm">← Trước</a>{% endif %}
+    <span class="muted-small">Trang {{ page }} / {{ total_pages }}</span>
+    {% if page < total_pages %}<a href="{{ url_for('community.notifications_archive', tab=tab, page=page+1) }}" class="btn-outline-sm">Sau →</a>{% endif %}
+</div>
+{% endif %}
+{% else %}
+<div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-bell-slash"></i></div><h3>Không có thông báo nào trong mục này</h3></div>
+{% endif %}
+{% endblock %}

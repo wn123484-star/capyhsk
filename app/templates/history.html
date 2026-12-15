@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Lịch sử học tập &amp; Điểm danh • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="page-header-row">
+    <div>
+        <h1><i class="bi bi-calendar3 text-green"></i> Lịch Sử Học Tập &amp; Điểm Danh Tháng</h1>
+        <p class="muted-text">Theo dõi nhịp chuyên cần theo từng tháng, nhật ký luyện từ và kết quả các bài kiểm tra HSK 3.</p>
+    </div>
+    <a href="{{ url_for('practice.exam_room') }}" class="btn-primary"><i class="bi bi-clipboard2-check-fill"></i> Làm đề kiểm tra mới</a>
+</div>
+
+<div class="manage-grid">
+    <!-- LICH DIEM DANH & CUONG DO THANG -->
+    <section class="studio-card">
+        <div class="roadmap-header">
+            <h3>Tháng {{ cal.month }} / {{ cal.year }}</h3>
+            <div style="display:flex; gap:6px;">
+                <a href="{{ url_for('main.history', year=cal.prev_year, month=cal.prev_month) }}" class="btn-outline-sm"><i class="bi bi-chevron-left"></i></a>
+                <a href="{{ url_for('main.history', year=cal.next_year, month=cal.next_month) }}" class="btn-outline-sm"><i class="bi bi-chevron-right"></i></a>
+            </div>
+        </div>
+        <div class="preview-stat-pills" style="margin-bottom:12px;">
+            <span class="cat-mini-tag"><i class="bi bi-fire text-orange"></i> {{ cal.active_days }} ngày học</span>
+            <span class="cat-mini-tag"><i class="bi bi-pencil-fill text-green"></i> {{ cal.month_words }} lượt luyện</span>
+            <span class="cat-mini-tag"><i class="bi bi-stars text-purple"></i> {{ cal.month_xp }} XP</span>
+        </div>
+
+        <div class="month-cal-grid">
+            <div class="cal-dow">T2</div><div class="cal-dow">T3</div><div class="cal-dow">T4</div>
+            <div class="cal-dow">T5</div><div class="cal-dow">T6</div><div class="cal-dow">T7</div><div class="cal-dow">CN</div>
+            {% for week in cal.weeks %}
+                {% for cell in week %}
+                <div class="cal-cell lv-{{ cell.level }} {% if not cell.in_month %}out{% endif %} {% if cell.is_today %}is-today{% endif %}" title="{{ cell.date_str }}: {{ cell.words }} lượt luyện{% if cell.checked_in %} • Đã điểm danh{% endif %}">
+                    <span>{{ cell.day }}</span>
+                    {% if cell.checked_in %}<i class="bi bi-check-circle-fill cal-check-ic"></i>{% endif %}
+                </div>
+                {% endfor %}
+            {% endfor %}
+        </div>
+    </section>
+
+    <!-- LICH SU BAI THI THU HSK 3 -->
+    <section class="studio-card">
+        <div class="roadmap-header">
+            <h3><i class="bi bi-clipboard2-check-fill text-orange"></i> Lịch sử Bài kiểm tra ({{ exams|length }})</h3>
+        </div>
+        {% if exams %}
+        <div class="feedback-history-list">
+            {% for ex in exams %}
+            <a href="{{ url_for('practice.exam_review', attempt_id=ex.id) }}" class="sync-item">
+                <div>
+                    <strong>{{ ex.title }}</strong>
+                    <div class="muted-small">{{ ex.created_at.strftime("%H:%M %d/%m/%Y") }} • {{ ex.correct_count }}/{{ ex.total_questions }} câu đúng • {{ ex.duration_seconds }}s</div>
+                </div>
+                <span class="lesson-num-chip">{{ ex.score_pct }}%</span>
+            </a>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state-hero" style="margin-top:6px; padding:24px;">
+            <div class="empty-visual"><i class="bi bi-clipboard2"></i></div>
+            <h4>Chưa có bài kiểm tra nào</h4>
+            <p>Thử sức với đề thi 3 kỹ năng Nghe – Đọc – Viết để đo trình độ thực tế.</p>
+            <a href="{{ url_for('practice.exam_room') }}" class="btn-primary-sm">Bắt đầu ngay</a>
+        </div>
+        {% endif %}
+    </section>
+</div>
+
+<!-- NHAT KY LUYEN TAP CHI TIET -->
+<section class="section-block">
+    <div class="roadmap-header">
+        <div class="roadmap-title-wrap">
+            <h3><i class="bi bi-clock-history text-blue"></i> Nhật ký luyện tập chi tiết</h3>
+            <span class="count-chip">{{ total_logs }} lượt</span>
+        </div>
+        <div class="scope-tabs" style="margin-bottom:0;">
+            <a href="{{ url_for('main.history', year=cal.year, month=cal.month) }}" class="scope-tab {% if not mode_filter and not only_wrong %}active{% endif %}">Tất cả</a>
+            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='write') }}" class="scope-tab {% if mode_filter == 'write' %}active{% endif %}">Viết nét / Câu</a>
+            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='flashcard') }}" class="scope-tab {% if mode_filter == 'flashcard' %}active{% endif %}">Flashcard</a>
+            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='game') }}" class="scope-tab {% if mode_filter == 'game' %}active{% endif %}">Phản xạ</a>
+            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, only_wrong='1') }}" class="scope-tab {% if only_wrong %}active{% endif %}">Chỉ xem câu sai</a>
+        </div>
+    </div>
+
+    {% if logs %}
+    <div class="word-list-grid">
+        {% for log in logs %}
+        <div class="vocab-row-card">
+            <div class="vocab-main">
+                <span class="status-pill {{ 'status-active' if log.is_correct else 'status-locked' }}">
+                    {{ 'Đạt' if log.is_correct else 'Cần ôn' }} • {{ log.score }}%
+                </span>
+                <div>
+                    <strong class="manage-zh">{{ log.item_label }}</strong>
+                    <div class="muted-small">
+                        {{ log.created_at.strftime("%H:%M %d/%m/%Y") }} • Chế độ: {{ log.mode }} • +{{ log.xp_earned }} XP • +{{ log.coins_earned }} Xu
+                    </div>
+                </div>
+            </div>
+            <div class="vocab-actions">
+                {% if log.word_id %}
+                <a href="{{ url_for('practice.write_studio', word_id=log.word_id) }}" class="btn-outline-sm"><i class="bi bi-vector-pen"></i> Luyện lại</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    {% if total_pages > 1 %}
+    <div class="pagination-bar">
+        {% if page > 1 %}
+        <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode=mode_filter, only_wrong='1' if only_wrong else '', page=page-1) }}" class="btn-outline-sm">← Trước</a>
+        {% endif %}
+        <span class="muted-small">Trang {{ page }} / {{ total_pages }}</span>
+        {% if page < total_pages %}
+        <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode=mode_filter, only_wrong='1' if only_wrong else '', page=page+1) }}" class="btn-outline-sm">Sau →</a>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-journal-text"></i></div><h3>Chưa có nhật ký luyện tập khớp bộ lọc</h3></div>
+    {% endif %}
+</section>
+{% endblock %}

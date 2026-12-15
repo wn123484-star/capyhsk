@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Thi thử HSK 3 • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="studio-topbar">
+    <div>
+        <h1><i class="bi bi-clipboard2-check-fill text-green"></i> Phòng Thi Thử HSK 3 (Nghe • Đọc • Viết)</h1>
+        <p class="muted-text">Tự sinh đề 3 kỹ năng từ dữ liệu thật, chấm điểm tự động và lưu chi tiết bài làm vào Lịch sử.</p>
+    </div>
+    <form method="GET" action="{{ url_for('practice.exam_room') }}" class="inline-select-form">
+        <select name="lesson_id" onchange="this.form.submit()">
+            <option value="">Tổng hợp tất cả bài</option>
+            {% for ls in lessons_all %}
+            <option value="{{ ls.id }}" {% if selected_lesson == ls.id %}selected{% endif %}>Bài {{ ls.lesson_number }}: {{ ls.title_vi }}</option>
+            {% endfor %}
+        </select>
+        <select name="count" onchange="this.form.submit()">
+            <option value="9" {% if selected_count == 9 %}selected{% endif %}>9 câu (Nhanh)</option>
+            <option value="12" {% if selected_count == 12 %}selected{% endif %}>12 câu (Tiêu chuẩn)</option>
+            <option value="18" {% if selected_count == 18 %}selected{% endif %}>18 câu (Đầy đủ)</option>
+        </select>
+    </form>
+</div>
+
+{% if questions_json|length == 0 %}
+<div class="empty-state-hero"><div class="empty-visual"><i class="bi bi-clipboard2-x"></i></div><h3>Cần tối thiểu 4 từ vựng trong phạm vi chọn để sinh đề thi</h3></div>
+{% else %}
+<div class="exam-hud-strip">
+    <span class="hud-chip"><strong>{{ exam_title }}</strong></span>
+    <span class="hud-chip"><i class="bi bi-stopwatch text-orange"></i> Thời gian: <strong id="examTimer">00:00</strong></span>
+    <span class="hud-chip"><i class="bi bi-list-check text-green"></i> Đã làm: <strong id="examAnsweredCount">0</strong> / {{ questions_json|length }}</span>
+</div>
+
+<div class="exam-questions-list" id="examQuestionsList"></div>
+
+<div class="exam-submit-bar">
+    {% if current_user.is_authenticated %}
+    <button type="button" class="btn-primary" id="submitExamBtn" onclick="submitMockExam()">
+        <i class="bi bi-send-check-fill"></i> Nộp bài &amp; Lưu kết quả
+    </button>
+    {% else %}
+    <button type="button" class="btn-primary" onclick="gradeGuestExam()">
+        <i class="bi bi-check2-circle"></i> Chấm điểm ngay (Đăng nhập để lưu lịch sử)
+    </button>
+    {% endif %}
+</div>
+<div id="guestExamResult" style="margin-top:16px;"></div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+{% if questions_json|length > 0 %}
+<script>
+const EXAM_QUESTIONS = {{ questions_json | tojson }};
+const EXAM_TITLE = {{ exam_title | tojson }};
+const EXAM_LESSON_ID = {{ selected_lesson | tojson }};
+const userAnswers = new Array(EXAM_QUESTIONS.length).fill("");
+let elapsedSec = 0;
+
+const examTimerId = setInterval(() => {
+    elapsedSec += 1;
+    const mm = String(Math.floor(elapsedSec / 60)).padStart(2, "0");
+    const ss = String(elapsedSec % 60).padStart(2, "0");
+    const el = document.getElementById("examTimer");
+    if (el) el.textContent = `${mm}:${ss}`;
+}, 1000);
+
+function updateAnsweredCounter() {
+    const done = userAnswers.filter(x => x && x.trim().length > 0).length;
+    document.getElementById("examAnsweredCount").textContent = done;
+}
+
+function renderExam() {
+    const root = document.getElementById("examQuestionsList");
+    root.innerHTML = EXAM_QUESTIONS.map((q, idx) => {
+        if (q.type === "listen") {
+            return `
+                <article class="studio-card exam-q-card">
+                    <div class="lesson-hero-tags"><span class="lesson-num-chip">Câu ${idx + 1}</span><span class="cat-mini-tag">${q.section}</span></div>
+                    <p style="margin:6px 0 10px; font-weight:700;">${q.prompt}</p>
+                    <button type="button" class="btn-outline-sm" style="margin-bottom:12px;" onclick='speakChinese(${JSON.stringify(q.audio_text)})'><i class="bi bi-volume-up-fill"></i> Nghe giọng Google</button>
+                    <div class="game-options">
+                        ${q.options.map((opt, oi) => `<button type="button" class="game-opt-btn exam-opt" data-q="${idx}" onclick="pickExamOpt(${idx}, ${oi}, this)">${opt}</button>`).join("")}
+                    </div>
+                </article>
+            `;
+        }
+        if (q.type === "read") {
+            return `
+                <article class="studio-card exam-q-card">
+                    <div class="lesson-hero-tags"><span class="lesson-num-chip">Câu ${idx + 1}</span><span class="cat-mini-tag">${q.section}</span></div>
+                    <p class="manage-zh" style="margin:8px 0 12px; font-size:1.06rem; font-weight:700;">${q.prompt}</p>
+                    <div class="game-options">
+                        ${q.options.map((opt, oi) => `<button type="button" class="game-opt-btn manage-zh exam-opt" data-q="${idx}" onclick="pickExamOpt(${idx}, ${oi}, this)">${opt}</button>`).join("")}
+                    </div>
+                </article>
+            `;
+        }
+        return `
+            <article class="studio-card exam-q-card">
+                <div class="lesson-hero-tags"><span class="lesson-num-chip">Câu ${idx + 1}</span><span class="cat-mini-tag">${q.section}</span></div>
+                <p class="manage-zh" style="margin:8px 0 4px; font-size:1.15rem; font-weight:700;">${q.prompt}</p>
+                <div class="muted-small" style="margin-bottom:10px;">${q.sub_hint || ""}</div>
+                <input type="text" placeholder="Gõ chữ Hán đáp án..." oninput="userAnswers[${idx}]=this.value.trim(); updateAnsweredCounter();">
+            </article>
+        `;
+    }).join("");
+}
+
+function pickExamOpt(qIdx, optIdx, btn) {
+    userAnswers[qIdx] = EXAM_QUESTIONS[qIdx].options[optIdx];
+    document.querySelectorAll(`.exam-opt[data-q="${qIdx}"]`).forEach(b => b.classList.remove("selected-opt"));
+    btn.classList.add("selected-opt");
+    updateAnsweredCounter();
+}
+
+async function submitMockExam() {
+    clearInterval(examTimerId);
+    const btn = document.getElementById("submitExamBtn");
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> Đang chấm điểm...'; }
+    const items = EXAM_QUESTIONS.map((q, idx) => ({ ...q, user_answer: userAnswers[idx] || "" }));
+    try {
+        const res = await fetch("/api/exam/submit", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ title: EXAM_TITLE, lesson_id: EXAM_LESSON_ID, duration_seconds: elapsedSec, items })
+        });
+        const data = await res.json();
+        if (data.ok && data.attempt_id) {
+            window.location.href = `/practice/exam/${data.attempt_id}`;
+        } else {
+            showXpToast(data.error || "Không thể nộp bài.");
+            if (btn) btn.disabled = false;
+        }
+    } catch (_) {
+        showXpToast("Lỗi kết nối khi nộp bài.");
+        if (btn) btn.disabled = false;
+    }
+}
+
+function gradeGuestExam() {
+    clearInterval(examTimerId);
+    let ok = 0;
+    EXAM_QUESTIONS.forEach((q, i) => { if ((userAnswers[i] || "").trim() === q.answer) ok += 1; });
+    const pct = Math.round((ok / EXAM_QUESTIONS.length) * 100);
+    document.getElementById("guestExamResult").innerHTML = `<div class="studio-card"><h3>Kết quả thử nghiệm: ${ok} / ${EXAM_QUESTIONS.length} câu đúng (${pct}%)</h3><p class="muted-text">Đăng nhập để lưu lịch sử thi, xem phân tích từng câu và ghim tự động các từ sai vào Từ khó.</p></div>`;
+}
+
+renderExam();
+</script>
+{% endif %}
+{% endblock %}

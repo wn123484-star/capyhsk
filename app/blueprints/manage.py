@@ -4,6 +4,7 @@ from flask_login import login_required, current_user
 from app.extensions import db
 from app.models.curriculum import Course, Lesson, VocabWord, GrammarPoint, DialogueLine, LessonMaterial
 from app.services.study_service import StudyService
+from app.services.audit_service import AuditService
 from app.utils.decorators import admin_required
 from app.utils.uploads import save_uploaded_file, delete_uploaded_file
 
@@ -388,6 +389,7 @@ def delete_lesson(lesson_id: int):
     ls = db.get_or_404(Lesson, lesson_id)
     num = ls.lesson_number
     db.session.delete(ls)
+    AuditService.log(current_user, "DELETE_LESSON", target=f"Bài {num}", detail=ls.title_vi)
     db.session.commit()
     flash(f"Đã xóa Bài {num}.", "info")
     return redirect(url_for("manage.index"))
@@ -441,6 +443,8 @@ def import_data():
         default_course_id=request.form.get("course_id", type=int) or None,
         conflict_mode=conflict_mode,
     )
+    if ok:
+        AuditService.log(current_user, "IMPORT_DATA", target=fmt.upper(), detail=msg[:350], commit=True)
     flash(msg, "success" if ok else "danger")
     return redirect(url_for("manage.index"))
 

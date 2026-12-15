@@ -1,8 +1,11 @@
+from datetime import date
+import math
 from flask import Blueprint, render_template, request, redirect, url_for, flash, abort, jsonify
 from flask_login import current_user, login_required
 from app.extensions import db
 from app.models.user import User
 from app.models.curriculum import Lesson, VocabWord, GrammarPoint, DialogueLine, LessonMaterial, UserLessonNote
+from app.models.community import PracticeLog, ExamAttempt
 from app.services.study_service import StudyService
 
 main_bp = Blueprint("main", __name__)
@@ -56,8 +59,7 @@ def lesson_detail(lesson_id: int):
         sec["lines"].sort(key=lambda x: (x.sort_order, x.id))
 
     sibling_lessons = StudyService.get_visible_lessons(user, course_id=lesson.course_id)
-    prev_lesson = None
-    next_lesson = None
+    prev_lesson = next_lesson = None
     for idx, sl in enumerate(sibling_lessons):
         if sl.id == lesson.id:
             if idx > 0:
@@ -100,6 +102,91 @@ def lesson_detail(lesson_id: int):
     )
 
 
+@main_bp.route("/lessons/<int:lesson_id>/worksheet")
+def lesson_worksheet(lesson_id: int):
+    lesson = db.get_or_404(Lesson, lesson_id)
+    user = current_user if current_user.is_authenticated else None
+    if not StudyService.can_access_lesson(user, lesson):
+        abort(404)
+    is_adm = StudyService.is_admin(user)
+    words = StudyService.get_visible_words(user.id if user else None, lesson_id=lesson.id, scope="all", include_hidden=is_adm)
+    return render_template(
+        "worksheet_print.html",
+        sheet_title=f"Phiếu tập viết Bài {lesson.lesson_number}: {lesson.title_zh} — {lesson.title_vi}",
+        sheet_subtitle=lesson.grammar_focus or "",
+        words=words,
+        back_url=url_for("main.lesson_detail", lesson_id=lesson.id),
+    )
+
+
+@main_bp.route("/vocabulary/worksheet")
+def vocabulary_worksheet():
+    user = current_user if current_user.is_authenticated else None
+    is_adm = StudyService.is_admin(user)
+    lesson_filter = request.args.get("lesson_id", type=int)
+    scope = request.args.get("scope", "bookmarked")
+    words = StudyService.get_visible_words(user.id if user else None, lesson_id=lesson_filter, scope=scope, include_hidden=is_adm)[:60]
+    label = "Từ khó đã ghim" if scope == "bookmarked" else ("Cần ôn SRS" if scope == "due" else "Kho từ vựng")
+    return render_template(
+        "worksheet_print.html",
+        sheet_title=f"Phiếu tập viết Mễ tự cách — {label}",
+        sheet_subtitle="In khổ giấy A4 hoặc Lưu PDF trực tiếp từ trình duyệt",
+        words=words,
+        back_url=url_for("main.vocabulary", scope=scope, lesson_id=lesson_filter),
+    )
+
+
+@main_bp.route("/api/search")
+def api_global_search():
+    user = current_user if current_user.is_authenticated else None
+    q = (request.args.get("q") or "").strip()
+    return jsonify({"ok": True, **StudyService.global_search(user, q)})
+
+
+@main_bp.route("/history")
+@login_required
+def history():
+    today = date.today()
+    year = request.args.get("year", type=int) or today.year
+    month = request.args.get("month", type=int) or today.month
+    mode_filter = (request.args.get("mode") or "").strip()
+    only_wrong = request.args.get("only_wrong") == "1"
+    page = max(1, request.args.get("page", type=int) or 1)
+    per_page = 25
+
+    cal_data = StudyService.get_monthly_calendar(current_user, year, month)
+
+    log_q = PracticeLog.query.filter_by(user_id=current_user.id)
+    if mode_filter in ("write", "flashcard", "game", "exam", "checkin"):
+        log_q = log_q.filter_by(mode=mode_filter)
+    if only_wrong:
+        log_q = log_q.filter(PracticeLog.is_correct.is_(False))
+
+    total_logs = log_q.count()
+    total_pages = max(1, math.ceil(total_logs / per_page))
+    page = min(page, total_pages)
+    logs = log_q.order_by(PracticeLog.created_at.desc(), PracticeLog.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
+
+    exams = (
+        ExamAttempt.query.filter_by(user_id=current_user.id)
+        .order_by(ExamAttempt.created_at.desc(), ExamAttempt.id.desc())
+        .limit(12)
+        .all()
+    )
+
+    return render_template(
+        "history.html",
+        cal=cal_data,
+        logs=logs,
+        exams=exams,
+        mode_filter=mode_filter,
+        only_wrong=only_wrong,
+        page=page,
+        total_pages=total_pages,
+        total_logs=total_logs,
+    )
+
+
 @main_bp.route("/api/checkin", methods=["POST"])
 def api_daily_checkin():
     if not current_user.is_authenticated:
@@ -133,15 +220,27 @@ def vocabulary():
     q = (request.args.get("q") or "").strip()
     lesson_filter = request.args.get("lesson_id", type=int)
     scope = request.args.get("scope", "all")
-    words = StudyService.get_visible_words(uid, lesson_id=lesson_filter, scope=scope, include_hidden=is_adm)
+    page = max(1, request.args.get("page", type=int) or 1)
+    per_page = 30
+
+    words_all = StudyService.get_visible_words(uid, lesson_id=lesson_filter, scope=scope, include_hidden=is_adm)
     if q:
         ql = q.lower()
-        words = [w for w in words if q in w.hanzi or ql in w.pinyin.lower() or ql in w.meaning_vi.lower()]
+        words_all = [w for w in words_all if q in w.hanzi or ql in w.pinyin.lower() or ql in w.meaning_vi.lower()]
+
+    total_words = len(words_all)
+    total_pages = max(1, math.ceil(total_words / per_page))
+    page = min(page, total_pages)
+    words = words_all[(page - 1) * per_page : page * per_page]
+
     lessons_all = StudyService.get_visible_lessons(user)
     pmap = StudyService.get_user_progress_map(uid)
     return render_template(
         "vocabulary.html",
         words=words,
+        total_words=total_words,
+        page=page,
+        total_pages=total_pages,
         lessons_all=lessons_all,
         selected_lesson=lesson_filter,
         scope=scope,

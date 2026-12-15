@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Kết quả kiểm tra • {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="lesson-hero-panel">
+    <div>
+        <span class="lesson-num-chip">{{ attempt.created_at.strftime("%H:%M %d/%m/%Y") }}</span>
+        <h1 style="margin-top:6px;">{{ attempt.title }}</h1>
+        <p class="muted-text">Kết quả: <strong>{{ attempt.correct_count }} / {{ attempt.total_questions }} câu đúng ({{ attempt.score_pct }}%)</strong> • Thời gian: {{ attempt.duration_seconds }} giây</p>
+    </div>
+    <div class="header-action-group">
+        {% if wrong_word_ids %}
+        <button type="button" class="btn-primary" id="bulkBookmarkBtn" onclick="bookmarkWrongWords()">
+            <i class="bi bi-star-fill"></i> Ghim {{ wrong_word_ids|length }} từ sai vào Từ khó
+        </button>
+        {% endif %}
+        <a href="{{ url_for('practice.exam_room') }}" class="btn-outline"><i class="bi bi-arrow-repeat"></i> Làm đề mới</a>
+        <a href="{{ url_for('main.history') }}" class="btn-light">Về Lịch sử</a>
+    </div>
+</div>
+
+<div class="word-list-grid">
+    {% for item in attempt.details_list %}
+    <div class="vocab-row-card">
+        <div class="vocab-main">
+            <span class="status-pill {{ 'status-active' if item.is_correct else 'status-locked' }}">
+                {{ 'Đúng' if item.is_correct else 'Sai' }}
+            </span>
+            <div>
+                <div class="muted-small">Câu {{ loop.index }} • {{ item.section }}</div>
+                <strong class="manage-zh">{{ item.prompt }}</strong>
+                <div style="margin-top:4px; font-size:0.86rem;">
+                    Bạn chọn: <strong>{{ item.user_answer or '(Bỏ trống)' }}</strong> •
+                    Đáp án đúng: <strong class="text-green manage-zh">{{ item.answer }}</strong>
+                    {% if item.pinyin %}<span class="muted-small">({{ item.pinyin }})</span>{% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="vocab-actions">
+            {% if item.hanzi_hint %}
+            <button type="button" class="icon-circle-btn" onclick="speakChinese({{ item.hanzi_hint | tojson }})"><i class="bi bi-volume-up-fill"></i></button>
+            {% endif %}
+            {% if item.word_id %}
+            <a href="{{ url_for('practice.write_studio', word_id=item.word_id) }}" class="btn-outline-sm">Viết lại</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const WRONG_IDS = {{ wrong_word_ids | tojson }};
+async function bookmarkWrongWords() {
+    const btn = document.getElementById("bulkBookmarkBtn");
+    if (btn) btn.disabled = true;
+    try {
+        const res = await fetch("/api/words/bookmark-bulk", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ word_ids: WRONG_IDS })
+        });
+        const data = await res.json();
+        if (data.ok) {
+            showXpToast(`Đã ghim ${data.added} từ mới vào danh sách Từ khó!`);
+            if (btn) btn.innerHTML = '<i class="bi bi-check-circle-fill"></i> Đã ghim vào Từ khó';
+        }
+    } catch (_) {
+        if (btn) btn.disabled = false;
+    }
+}
+</script>
+{% endblock %}

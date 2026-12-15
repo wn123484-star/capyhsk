@@ -1,5 +1,5 @@
 (function () {
-    // 1. Tu dong bao ve CSRF cho moi Form POST va fetch() noi bo
+    // 1. Bao ve CSRF tu dong & chong bam dup nut gui form
     function getCsrfToken() {
         const meta = document.querySelector('meta[name="csrf-token"]');
         return meta ? meta.getAttribute("content") : "";
@@ -20,7 +20,18 @@
     }
 
     document.querySelectorAll("form").forEach(attachCsrfToForm);
-    document.addEventListener("submit", (e) => attachCsrfToForm(e.target), true);
+    document.addEventListener("submit", (e) => {
+        const form = e.target;
+        attachCsrfToForm(form);
+        if ((form.method || "GET").toUpperCase() === "POST") {
+            const btn = form.querySelector('button[type="submit"]');
+            if (btn && !btn.disabled) {
+                btn.dataset.origText = btn.innerHTML;
+                setTimeout(() => { btn.disabled = true; }, 20);
+                setTimeout(() => { btn.disabled = false; }, 3500);
+            }
+        }
+    }, true);
 
     const origFetch = window.fetch.bind(window);
     window.fetch = function (input, init) {
@@ -41,7 +52,7 @@
         return origFetch(input, opts);
     };
 
-    // 2. Theme Light / Dark + phat su kien dong bo bang ve HanziWriter
+    // 2. Theme Light (Ivory) / Dark
     const html = document.documentElement;
     const savedTheme = localStorage.getItem("vocapy_theme") || "light";
     html.setAttribute("data-theme", savedTheme);
@@ -90,7 +101,7 @@
         });
     }
 
-    // 4. Category filter & Roadmap Waterfall/Grid layout restore
+    // 4. Category filter & Waterfall layout
     const filterBar = document.getElementById("categoryFilterBar");
     if (filterBar) {
         filterBar.addEventListener("click", (e) => {
@@ -107,8 +118,26 @@
 
     const savedLayout = localStorage.getItem("capyhsk_roadmap_layout") || "waterfall";
     setRoadmapLayout(savedLayout, true);
-
     initSpeechControls();
+
+    // 5. Phim tat Ctrl+K tim nhanh toan trang + Esc dong modal
+    document.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+            e.preventDefault();
+            openQuickSearch();
+        } else if (e.key === "Escape") {
+            document.querySelectorAll(".modal-backdrop.open").forEach(m => m.classList.remove("open"));
+        }
+    });
+
+    const qsInp = document.getElementById("quickSearchInput");
+    if (qsInp) {
+        let qsTimer = null;
+        qsInp.addEventListener("input", () => {
+            clearTimeout(qsTimer);
+            qsTimer = setTimeout(() => runQuickSearch(qsInp.value), 220);
+        });
+    }
 
     document.addEventListener("click", (e) => {
         if (e.target.classList && e.target.classList.contains("modal-backdrop")) {
@@ -120,12 +149,110 @@
             pop.classList.remove("open");
         }
     });
-    document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") {
-            document.querySelectorAll(".modal-backdrop.open").forEach(m => m.classList.remove("open"));
+})();
+
+// --- GOOGLE TTS ENGINE (CO CACHE MP3 + FALLBACK TRINH DUYET) ---
+let _ttsAudio = null;
+function stopChineseAudio() {
+    if (_ttsAudio) {
+        try {
+            _ttsAudio.pause();
+            _ttsAudio.currentTime = 0;
+        } catch (_) {}
+    }
+    if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+    }
+}
+
+function _fallbackBrowserSpeak(text, rate, onDone) {
+    if (!("speechSynthesis" in window) || !text) {
+        if (onDone) onDone();
+        return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = "zh-CN";
+    utter.rate = rate;
+    utter.onend = () => { if (onDone) onDone(); };
+    utter.onerror = () => { if (onDone) onDone(); };
+    window.speechSynthesis.speak(utter);
+}
+
+function speakChineseAsync(text) {
+    return new Promise((resolve) => {
+        const clean = (text || "").trim();
+        if (!clean) { resolve(); return; }
+        stopChineseAudio();
+        const rate = parseFloat(document.body.getAttribute("data-speech-rate") || "0.9");
+        const url = `/api/tts?text=${encodeURIComponent(clean.slice(0, 200))}`;
+
+        const audio = new Audio(url);
+        audio.playbackRate = rate;
+        _ttsAudio = audio;
+        let settled = false;
+        const done = () => { if (!settled) { settled = true; resolve(); } };
+
+        audio.onended = done;
+        audio.onerror = () => {
+            _fallbackBrowserSpeak(clean, rate, done);
+        };
+        const playPromise = audio.play();
+        if (playPromise && typeof playPromise.catch === "function") {
+            playPromise.catch(() => {
+                _fallbackBrowserSpeak(clean, rate, done);
+            });
         }
     });
-})();
+}
+
+function speakChinese(text) {
+    speakChineseAsync(text);
+}
+
+// --- QUICK SEARCH CTRL+K ---
+function openQuickSearch() {
+    openModal("quickSearchModal");
+    const inp = document.getElementById("quickSearchInput");
+    if (inp) {
+        inp.focus();
+        inp.select();
+    }
+}
+
+async function runQuickSearch(q) {
+    const box = document.getElementById("quickSearchResults");
+    if (!box) return;
+    const kw = (q || "").trim();
+    if (!kw) {
+        box.innerHTML = '<p class="muted-small">Nhập từ khóa để tra cứu ngay trong toàn bộ học liệu.</p>';
+        return;
+    }
+    box.innerHTML = '<p class="muted-small">Đang tìm kiếm...</p>';
+    try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(kw)}`);
+        const data = await res.json();
+        const parts = [];
+        if (data.lessons && data.lessons.length) {
+            parts.push('<div class="qs-group-title">Bài học</div>' + data.lessons.map(l =>
+                `<a class="qs-row" href="${l.url}"><span class="lesson-num-chip">Bài ${l.lesson_number}</span> <strong class="manage-zh">${l.title_zh}</strong> <span class="muted-small">${l.title_vi}</span></a>`
+            ).join(""));
+        }
+        if (data.words && data.words.length) {
+            parts.push('<div class="qs-group-title">Từ vựng</div>' + data.words.map(w =>
+                `<a class="qs-row" href="${w.url}"><strong class="manage-zh">${w.hanzi}</strong> <span style="color:var(--orange);font-weight:700;">${w.pinyin}</span> <span>${w.meaning_vi}</span> <span class="cat-mini-tag" style="margin-left:auto;">Bài ${w.lesson_number}</span></a>`
+            ).join(""));
+        }
+        if (data.grammars && data.grammars.length) {
+            parts.push('<div class="qs-group-title">Ngữ pháp</div>' + data.grammars.map(g =>
+                `<a class="qs-row" href="${g.url}"><strong>${g.title}</strong> <span class="cat-mini-tag" style="margin-left:auto;">Bài ${g.lesson_number}</span></a>`
+            ).join(""));
+        }
+        box.innerHTML = parts.length ? parts.join("") : '<p class="muted-small">Không tìm thấy kết quả phù hợp.</p>';
+    } catch (_) {
+        box.innerHTML = '<p class="muted-small">Lỗi kết nối khi tìm kiếm.</p>';
+    }
+}
 
 function setRoadmapLayout(mode, silent) {
     const containers = document.querySelectorAll(".roadmap-cards-container");
@@ -278,6 +405,19 @@ function toggleNavGroup(groupId) { const el = document.getElementById(groupId); 
 function scrollCarousel(elId, delta) { const el = document.getElementById(elId); if (el) el.scrollBy({ left: delta, behavior: "smooth" }); }
 function isAutoSpeakEnabled() { return document.body.getAttribute("data-autospeak") !== "0"; }
 
+function _syncSpeechLabels(autoSpeak, rate) {
+    const btn = document.getElementById("globalAutoSpeakBtn");
+    const lbl = document.getElementById("autoSpeakLabel");
+    const mBtn = document.getElementById("mobileAutoSpeakBtn");
+    const sel = document.getElementById("globalSpeechRate");
+    const mSel = document.getElementById("mobileSpeechRate");
+    if (btn) btn.classList.toggle("active", autoSpeak);
+    if (lbl) lbl.textContent = autoSpeak ? "Tự đọc: Bật" : "Tự đọc: Tắt";
+    if (mBtn) mBtn.textContent = autoSpeak ? "Tự đọc Google: Đang Bật" : "Tự đọc Google: Đang Tắt";
+    if (sel) sel.value = String(rate);
+    if (mSel) mSel.value = String(rate);
+}
+
 function initSpeechControls() {
     const loggedIn = document.body.getAttribute("data-logged-in") === "1";
     let autoSpeak = document.body.getAttribute("data-autospeak") !== "0";
@@ -291,12 +431,7 @@ function initSpeechControls() {
     document.body.setAttribute("data-autospeak", autoSpeak ? "1" : "0");
     document.body.setAttribute("data-speech-rate", rate);
     document.documentElement.setAttribute("data-hanzi-size", hSize);
-    const btn = document.getElementById("globalAutoSpeakBtn");
-    const lbl = document.getElementById("autoSpeakLabel");
-    const sel = document.getElementById("globalSpeechRate");
-    if (btn) btn.classList.toggle("active", autoSpeak);
-    if (lbl) lbl.textContent = autoSpeak ? "Tự đọc: Bật" : "Tự đọc: Tắt";
-    if (sel) sel.value = String(rate);
+    _syncSpeechLabels(autoSpeak, rate);
 }
 
 async function syncAudioPref(payload) {
@@ -307,16 +442,14 @@ function toggleAutoSpeak() {
     const next = !isAutoSpeakEnabled();
     document.body.setAttribute("data-autospeak", next ? "1" : "0");
     localStorage.setItem("vocapy_autospeak", next ? "1" : "0");
-    const btn = document.getElementById("globalAutoSpeakBtn");
-    const lbl = document.getElementById("autoSpeakLabel");
-    if (btn) btn.classList.toggle("active", next);
-    if (lbl) lbl.textContent = next ? "Tự đọc: Bật" : "Tự đọc: Tắt";
+    _syncSpeechLabels(next, document.body.getAttribute("data-speech-rate") || "0.9");
     syncAudioPref({ auto_speak: next });
 }
 
 function changeSpeechRate(val) {
     document.body.setAttribute("data-speech-rate", val);
     localStorage.setItem("vocapy_speech_rate", val);
+    _syncSpeechLabels(isAutoSpeakEnabled(), val);
     syncAudioPref({ speech_rate: parseFloat(val) });
 }
 
@@ -325,15 +458,7 @@ function toggleHanziSize() {
     document.documentElement.setAttribute("data-hanzi-size", next);
     localStorage.setItem("vocapy_hanzi_size", next);
     syncAudioPref({ hanzi_size: next });
-}
-
-function speakChinese(text) {
-    if (!("speechSynthesis" in window) || !text) return;
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "zh-CN";
-    utter.rate = parseFloat(document.body.getAttribute("data-speech-rate") || "0.9");
-    window.speechSynthesis.speak(utter);
+    showXpToast(next === "large" ? "Đã chuyển cỡ chữ Hán Lớn" : "Đã chuyển cỡ chữ Hán Vừa");
 }
 
 function toggleNotifPopup(e) {
