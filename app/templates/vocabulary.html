@@ -3,9 +3,11 @@
 
 {% block content %}
 <div class="page-header-row">
-    <div><h1>Kho từ vựng ({{ total_words }} từ)</h1><p class="muted-text">Tra cứu, nghe giọng Google, ghim từ khó và in phiếu tập viết Mễ tự cách.</p></div>
+    <div><h1>Kho từ vựng ({{ total_words }} từ)</h1><p class="muted-text">Tra cứu, nghe giọng Google và ôn tập nhanh theo bài học.</p></div>
     <div class="header-action-group">
+        {% if features.feat_worksheet %}
         <a href="{{ url_for('main.vocabulary_worksheet', scope=scope, lesson_id=selected_lesson) }}" class="btn-outline" target="_blank"><i class="bi bi-printer-fill"></i> In phiếu viết A4</a>
+        {% endif %}
         {% if current_user.is_authenticated and current_user.is_admin %}<a href="{{ url_for('manage.index') }}" class="btn-primary"><i class="bi bi-cloud-upload-fill"></i> Nhập dữ liệu</a>{% endif %}
     </div>
 </div>
@@ -43,7 +45,9 @@
         <div class="vocab-actions">
             <button type="button" class="icon-circle-btn bookmark-btn {% if prog and prog.is_bookmarked %}bookmarked{% endif %}" onclick="toggleWordBookmark({{ w.id }}, this)"><i class="bi {{ 'bi-star-fill' if (prog and prog.is_bookmarked) else 'bi-star' }}"></i></button>
             <button type="button" class="icon-circle-btn" onclick="speakChinese({{ w.hanzi | tojson }})"><i class="bi bi-volume-up-fill"></i></button>
+            {% if features.feat_write %}
             <a href="{{ url_for('practice.write_studio', word_id=w.id) }}" class="btn-primary-sm"><i class="bi bi-vector-pen"></i> Viết</a>
+            {% endif %}
             {% if can_edit %}
             <button type="button" class="icon-circle-btn" onclick='openEditWordModal({{ {"id": w.id, "hanzi": w.hanzi, "pinyin": w.pinyin, "meaning_vi": w.meaning_vi, "pos": w.pos, "components": w.components or "", "usage_note": w.usage_note or "", "example_zh": w.example_zh, "example_pinyin": w.example_pinyin, "example_vi": w.example_vi, "writing_tip": w.writing_tip or ""} | tojson }})'><i class="bi bi-pencil-square"></i></button>
             <form method="POST" action="{{ url_for('main.delete_word', word_id=w.id) }}" onsubmit="return confirm('Xóa từ {{ w.hanzi }}?');" style="display:inline;"><button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button></form>

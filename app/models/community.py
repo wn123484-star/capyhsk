@@ -101,3 +101,23 @@ class AdminAuditLog(db.Model):
     target = db.Column(db.String(200), nullable=False, default="")
     detail = db.Column(db.String(400), nullable=False, default="")
     created_at = db.Column(db.DateTime, default=_utc_now_naive, index=True)
+
+
+class SystemSetting(db.Model):
+    __tablename__ = "system_settings"
+
+    key = db.Column(db.String(80), primary_key=True)
+    value = db.Column(db.Text, nullable=False, default="")
+    updated_at = db.Column(db.DateTime, default=_utc_now_naive, onupdate=_utc_now_naive)
+
+
+class AiGradeCache(db.Model):
+    __tablename__ = "ai_grade_cache"
+
+    id = db.Column(db.Integer, primary_key=True)
+    cache_key = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    target_word = db.Column(db.String(60), nullable=False, default="")
+    sentence_zh = db.Column(db.String(300), nullable=False, default="")
+    model_name = db.Column(db.String(120), nullable=False, default="")
+    result_json = db.Column(db.Text, nullable=False, default="{}")
+    created_at = db.Column(db.DateTime, default=_utc_now_naive, index=True)

@@ -2,16 +2,18 @@ from datetime import date, datetime, timezone
 import math
 from pathlib import Path
 import sqlite3
-from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, send_file
+from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, send_file, jsonify
 from flask_login import login_required, current_user
 from sqlalchemy import func
 from app.extensions import db
 from app.models.user import User
 from app.models.curriculum import Course, Lesson, VocabWord, DailyActivity
-from app.models.community import Feedback, Notification, PracticeLog, ExamAttempt, AdminAuditLog
+from app.models.community import Feedback, Notification, PracticeLog, ExamAttempt, AdminAuditLog, AiGradeCache
 from app.services.auth_service import AuthService
 from app.services.study_service import StudyService
 from app.services.audit_service import AuditService
+from app.services.settings_service import SettingsService, FEATURE_META
+from app.services.ai_service import AiService
 from app.utils.decorators import admin_required
 from app.utils.uploads import save_uploaded_file, delete_uploaded_file
 
@@ -78,6 +80,15 @@ def dashboard():
         "words": VocabWord.query.count(),
         "today_sessions": int(today_sessions),
         "pending_feedbacks": Feedback.query.filter(Feedback.status.in_(["pending", "reviewing"])).count(),
+        "ai_cache_count": AiGradeCache.query.count(),
+    }
+    raw_groq_key = SettingsService.get_groq_api_key()
+    groq_info = {
+        "has_key": bool(raw_groq_key),
+        "masked_key": SettingsService.mask_secret(raw_groq_key),
+        "model": SettingsService.get_groq_model(),
+        "daily_limit": SettingsService.get_groq_daily_limit(),
+        "cached_models": SettingsService.get_cached_groq_models(),
     }
     all_active_users = User.query.filter_by(is_active=True).order_by(User.full_name.asc()).all()
     return render_template(
@@ -90,10 +101,99 @@ def dashboard():
         feedbacks=feedbacks,
         audit_logs=audit_logs,
         kpis=kpis,
+        feature_meta=FEATURE_META,
+        groq_info=groq_info,
         q=q,
         role_filter=role_filter,
         fb_status=fb_status,
     )
+
+
+@admin_bp.route("/settings/features", methods=["POST"])
+@login_required
+@admin_required
+def save_feature_flags():
+    enabled_list = []
+    disabled_list = []
+    for item in FEATURE_META:
+        key = item["key"]
+        is_on = request.form.get(key) == "on"
+        SettingsService.set(key, "1" if is_on else "0")
+        if is_on:
+            enabled_list.append(key)
+        else:
+            disabled_list.append(key)
+
+    AuditService.log(
+        current_user,
+        "UPDATE_FEATURES",
+        target=f"Bật {len(enabled_list)} / Tắt {len(disabled_list)}",
+        detail="Tắt: " + (", ".join(disabled_list) if disabled_list else "Không có"),
+    )
+    db.session.commit()
+    flash("Đã lưu công tắc bật/tắt tính năng! Thay đổi có hiệu lực ngay lập tức.", "success")
+    return redirect(url_for("admin.dashboard") + "#featureToggleSection")
+
+
+@admin_bp.route("/settings/groq", methods=["POST"])
+@login_required
+@admin_required
+def save_groq_settings():
+    new_key = (request.form.get("groq_api_key") or "").strip()
+    clear_key = request.form.get("clear_groq_key") == "on"
+    model = (request.form.get("groq_model") or "").strip()
+    daily_limit = request.form.get("groq_daily_limit", type=int) or 40
+    daily_limit = min(500, max(5, daily_limit))
+
+    if clear_key:
+        SettingsService.set("groq_api_key", "")
+    elif new_key:
+        SettingsService.set("groq_api_key", new_key)
+    if model:
+        SettingsService.set("groq_model", model)
+    SettingsService.set("groq_daily_limit", str(daily_limit))
+
+    AuditService.log(
+        current_user,
+        "UPDATE_GROQ_AI",
+        target=model or "(tự chọn)",
+        detail=f"Hạn mức {daily_limit}/ngày" + (" • Đã cập nhật API Key" if new_key else (" • Đã xóa Key" if clear_key else "")),
+    )
+    db.session.commit()
+    flash("Đã lưu cấu hình Groq AI an toàn!", "success")
+    return redirect(url_for("admin.dashboard") + "#groqSection")
+
+
+@admin_bp.route("/api/groq/discover-models", methods=["POST"])
+@login_required
+@admin_required
+def api_discover_groq_models():
+    payload = request.get_json(silent=True) or {}
+    inline_key = str(payload.get("api_key") or "").strip()
+    if inline_key:
+        SettingsService.set("groq_api_key", inline_key, commit=True)
+    ok, models, msg = AiService.discover_available_models(inline_key or None)
+    if ok:
+        AuditService.log(current_user, "SCAN_GROQ_MODELS", target=f"{len(models)} mô hình", detail=msg[:300], commit=True)
+    return jsonify({"ok": ok, "models": models, "selected_model": SettingsService.get_groq_model(), "message": msg}), (200 if ok else 400)
+
+
+@admin_bp.route("/api/groq/test-grade", methods=["POST"])
+@login_required
+@admin_required
+def api_test_groq_grade():
+    payload = request.get_json(silent=True) or {}
+    sentence = str(payload.get("sentence") or "我喜欢去图书馆看书。").strip()
+    target = str(payload.get("target") or "图书馆").strip()
+    res = AiService.grade_sentence(
+        user=current_user,
+        target_hanzi=target,
+        target_pinyin="túshūguǎn" if target == "图书馆" else "",
+        target_meaning="thư viện" if target == "图书馆" else target,
+        sentence_zh=sentence,
+        is_admin_test=True,
+    )
+    return jsonify(res), (200 if res.get("ok") else 400)
 
 
 @admin_bp.route("/users/<int:user_id>")

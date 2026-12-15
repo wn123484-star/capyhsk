@@ -5,13 +5,14 @@
 <div class="page-header-row">
     <div>
         <h1><i class="bi bi-calendar3 text-green"></i> Lịch Sử Học Tập &amp; Điểm Danh Tháng</h1>
-        <p class="muted-text">Theo dõi nhịp chuyên cần theo từng tháng, nhật ký luyện từ và kết quả các bài kiểm tra HSK 3.</p>
+        <p class="muted-text">Theo dõi nhịp chuyên cần theo từng tháng, nhật ký luyện từ và kết quả các bài kiểm tra.</p>
     </div>
+    {% if features.feat_exam %}
     <a href="{{ url_for('practice.exam_room') }}" class="btn-primary"><i class="bi bi-clipboard2-check-fill"></i> Làm đề kiểm tra mới</a>
+    {% endif %}
 </div>
 
 <div class="manage-grid">
-    <!-- LICH DIEM DANH & CUONG DO THANG -->
     <section class="studio-card">
         <div class="roadmap-header">
             <h3>Tháng {{ cal.month }} / {{ cal.year }}</h3>
@@ -40,7 +41,6 @@
         </div>
     </section>
 
-    <!-- LICH SU BAI THI THU HSK 3 -->
     <section class="studio-card">
         <div class="roadmap-header">
             <h3><i class="bi bi-clipboard2-check-fill text-orange"></i> Lịch sử Bài kiểm tra ({{ exams|length }})</h3>
@@ -61,14 +61,12 @@
         <div class="empty-state-hero" style="margin-top:6px; padding:24px;">
             <div class="empty-visual"><i class="bi bi-clipboard2"></i></div>
             <h4>Chưa có bài kiểm tra nào</h4>
-            <p>Thử sức với đề thi 3 kỹ năng Nghe – Đọc – Viết để đo trình độ thực tế.</p>
-            <a href="{{ url_for('practice.exam_room') }}" class="btn-primary-sm">Bắt đầu ngay</a>
+            {% if features.feat_exam %}<a href="{{ url_for('practice.exam_room') }}" class="btn-primary-sm">Bắt đầu ngay</a>{% endif %}
         </div>
         {% endif %}
     </section>
 </div>
 
-<!-- NHAT KY LUYEN TAP CHI TIET -->
 <section class="section-block">
     <div class="roadmap-header">
         <div class="roadmap-title-wrap">
@@ -77,10 +75,10 @@
         </div>
         <div class="scope-tabs" style="margin-bottom:0;">
             <a href="{{ url_for('main.history', year=cal.year, month=cal.month) }}" class="scope-tab {% if not mode_filter and not only_wrong %}active{% endif %}">Tất cả</a>
-            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='listen') }}" class="scope-tab {% if mode_filter == 'listen' %}active{% endif %}">Luyện nghe</a>
-            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='dictation') }}" class="scope-tab {% if mode_filter == 'dictation' %}active{% endif %}">Nghe chép</a>
-            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='write') }}" class="scope-tab {% if mode_filter == 'write' %}active{% endif %}">Viết nét</a>
-            <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='flashcard') }}" class="scope-tab {% if mode_filter == 'flashcard' %}active{% endif %}">Flashcard</a>
+            {% if features.feat_listen %}<a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='listen') }}" class="scope-tab {% if mode_filter == 'listen' %}active{% endif %}">Luyện nghe</a>{% endif %}
+            {% if features.feat_dictation %}<a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='dictation') }}" class="scope-tab {% if mode_filter == 'dictation' %}active{% endif %}">Nghe chép</a>{% endif %}
+            {% if features.feat_ai_grading %}<a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='ai_sentence') }}" class="scope-tab {% if mode_filter == 'ai_sentence' %}active{% endif %}">Đặt câu AI</a>{% endif %}
+            {% if features.feat_write %}<a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode='write') }}" class="scope-tab {% if mode_filter == 'write' %}active{% endif %}">Viết nét</a>{% endif %}
             <a href="{{ url_for('main.history', year=cal.year, month=cal.month, only_wrong='1') }}" class="scope-tab {% if only_wrong %}active{% endif %}">Chỉ xem câu sai</a>
         </div>
     </div>
@@ -95,13 +93,11 @@
                 </span>
                 <div>
                     <strong class="manage-zh">{{ log.item_label }}</strong>
-                    <div class="muted-small">
-                        {{ log.created_at.strftime("%H:%M %d/%m/%Y") }} • Chế độ: {{ log.mode }} • +{{ log.xp_earned }} XP • +{{ log.coins_earned }} Xu
-                    </div>
+                    <div class="muted-small">{{ log.created_at.strftime("%H:%M %d/%m/%Y") }} • Chế độ: {{ log.mode }} • +{{ log.xp_earned }} XP • +{{ log.coins_earned }} Xu</div>
                 </div>
             </div>
             <div class="vocab-actions">
-                {% if log.word_id %}
+                {% if log.word_id and features.feat_write %}
                 <a href="{{ url_for('practice.write_studio', word_id=log.word_id) }}" class="btn-outline-sm"><i class="bi bi-vector-pen"></i> Luyện lại</a>
                 {% endif %}
             </div>
@@ -111,13 +107,9 @@
 
     {% if total_pages > 1 %}
     <div class="pagination-bar">
-        {% if page > 1 %}
-        <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode=mode_filter, only_wrong='1' if only_wrong else '', page=page-1) }}" class="btn-outline-sm">← Trước</a>
-        {% endif %}
+        {% if page > 1 %}<a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode=mode_filter, only_wrong='1' if only_wrong else '', page=page-1) }}" class="btn-outline-sm">← Trước</a>{% endif %}
         <span class="muted-small">Trang {{ page }} / {{ total_pages }}</span>
-        {% if page < total_pages %}
-        <a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode=mode_filter, only_wrong='1' if only_wrong else '', page=page+1) }}" class="btn-outline-sm">Sau →</a>
-        {% endif %}
+        {% if page < total_pages %}<a href="{{ url_for('main.history', year=cal.year, month=cal.month, mode=mode_filter, only_wrong='1' if only_wrong else '', page=page+1) }}" class="btn-outline-sm">Sau →</a>{% endif %}
     </div>
     {% endif %}
     {% else %}

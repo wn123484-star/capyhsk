@@ -7,6 +7,7 @@ from app.models.user import User
 from app.models.curriculum import Lesson, VocabWord, GrammarPoint, DialogueLine, LessonMaterial, UserLessonNote
 from app.models.community import PracticeLog, ExamAttempt
 from app.services.study_service import StudyService
+from app.utils.decorators import feature_required
 
 main_bp = Blueprint("main", __name__)
 
@@ -103,6 +104,7 @@ def lesson_detail(lesson_id: int):
 
 
 @main_bp.route("/lessons/<int:lesson_id>/worksheet")
+@feature_required("feat_worksheet")
 def lesson_worksheet(lesson_id: int):
     lesson = db.get_or_404(Lesson, lesson_id)
     user = current_user if current_user.is_authenticated else None
@@ -120,6 +122,7 @@ def lesson_worksheet(lesson_id: int):
 
 
 @main_bp.route("/vocabulary/worksheet")
+@feature_required("feat_worksheet")
 def vocabulary_worksheet():
     user = current_user if current_user.is_authenticated else None
     is_adm = StudyService.is_admin(user)
@@ -145,6 +148,7 @@ def api_global_search():
 
 @main_bp.route("/history")
 @login_required
+@feature_required("feat_history")
 def history():
     today = date.today()
     year = request.args.get("year", type=int) or today.year
@@ -157,7 +161,7 @@ def history():
     cal_data = StudyService.get_monthly_calendar(current_user, year, month)
 
     log_q = PracticeLog.query.filter_by(user_id=current_user.id)
-    if mode_filter in ("listen", "dictation", "write", "flashcard", "game", "exam", "checkin"):
+    if mode_filter in ("listen", "dictation", "write", "ai_sentence", "flashcard", "game", "exam", "checkin"):
         log_q = log_q.filter_by(mode=mode_filter)
     if only_wrong:
         log_q = log_q.filter(PracticeLog.is_correct.is_(False))
@@ -321,12 +325,14 @@ def delete_word(word_id: int):
 
 
 @main_bp.route("/analytics")
+@feature_required("feat_analytics")
 def analytics():
     user = current_user if current_user.is_authenticated else None
     return render_template("analytics.html", stats=StudyService.get_dashboard_stats(user), report=StudyService.get_analytics(user))
 
 
 @main_bp.route("/leaderboard")
+@feature_required("feat_leaderboard")
 def leaderboard():
     top_users = User.query.filter(User.is_active.is_(True)).order_by(User.xp.desc(), User.streak_days.desc()).limit(20).all()
     return render_template("leaderboard.html", top_users=top_users)

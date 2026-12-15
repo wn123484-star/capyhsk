@@ -1,12 +1,23 @@
 from pathlib import Path
 import secrets
-from flask import Flask, render_template, request, jsonify, send_from_directory, session, abort
+from flask import Flask, render_template, request, jsonify, send_from_directory, session, abort, redirect, url_for
 from flask_login import current_user
 from sqlalchemy import event, inspect, text
 from sqlalchemy.engine import Engine
 from werkzeug.middleware.proxy_fix import ProxyFix
 from app.config import Config
 from app.extensions import db, login_manager, oauth
+
+PUBLIC_ENDPOINTS = {
+    "auth.login",
+    "auth.register",
+    "auth.google_login",
+    "auth.google_callback",
+    "auth.logout",
+    "health_check",
+    "favicon_route",
+    "static",
+}
 
 
 @event.listens_for(Engine, "connect")
@@ -148,7 +159,7 @@ def _register_error_handlers(app: Flask) -> None:
         return _respond(
             404,
             "Không tìm thấy trang yêu cầu",
-            "Đường dẫn không tồn tại, đã được di chuyển hoặc bài học đang tạm ẩn.",
+            "Đường dẫn không tồn tại, bài học đang ẩn hoặc tính năng đang được Quản trị viên tạm tắt.",
             "bi-compass-fill",
             "Kiểm tra lại đường dẫn hoặc quay về Trang chủ để tiếp tục học tập.",
         )
@@ -164,26 +175,30 @@ def _register_error_handlers(app: Flask) -> None:
         )
 
     @app.errorhandler(500)
-    def internal_error(_err):
+    def internal_error(err):
+        app.logger.exception("Unhandled 500 error on %s %s", request.method, request.path, exc_info=err)
         db.session.rollback()
         return _respond(
             500,
             "Hệ thống gặp sự cố tạm thời",
             "Máy chủ vừa gặp ngoại lệ bất ngờ khi xử lý yêu cầu.",
             "bi-exclamation-triangle-fill",
-            "Vui lòng tải lại trang hoặc kiểm tra nhật ký chạy máy chủ.",
+            "Vui lòng tải lại trang hoặc kiểm tra nhật ký chạy máy chủ (docker logs capyhsk_web).",
         )
 
 
 def create_app(config_class=Config) -> Flask:
     app = Flask(__name__)
     app.config.from_object(config_class)
+    app.config["JSON_AS_ASCII"] = False
+    if hasattr(app, "json"):
+        app.json.ensure_ascii = False
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     db.init_app(app)
     login_manager.init_app(app)
     login_manager.login_view = "auth.login"
-    login_manager.login_message = "Vui lòng đăng nhập để lưu tiến độ học tập và nhận thông báo."
+    login_manager.login_message = "Vui lòng đăng nhập để truy cập nội dung học tập và lưu tiến độ."
     login_manager.login_message_category = "info"
 
     oauth.init_app(app)
@@ -197,6 +212,7 @@ def create_app(config_class=Config) -> Flask:
 
     from app.models.user import User
     from app.models.community import Notification, Feedback
+    from app.services.settings_service import SettingsService
 
     @login_manager.user_loader
     def load_user(user_id):
@@ -206,12 +222,23 @@ def create_app(config_class=Config) -> Flask:
             return None
 
     @app.before_request
-    def _csrf_protect():
+    def _csrf_and_login_gate():
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
             expected = session.get("_csrf_token")
             sent = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
             if not expected or not sent or not secrets.compare_digest(str(expected), str(sent)):
                 abort(400)
+
+        endpoint = request.endpoint or ""
+        if endpoint in PUBLIC_ENDPOINTS or request.path.startswith("/static/") or request.path in ("/health", "/favicon.ico"):
+            return None
+
+        if not current_user.is_authenticated and SettingsService.is_feature_enabled("require_login"):
+            if request.path.startswith("/api/"):
+                return jsonify({"ok": False, "error": "Vui lòng đăng nhập để sử dụng tính năng này."}), 401
+            next_path = request.full_path.rstrip("?")
+            return redirect(url_for("auth.login", next=next_path))
+        return None
 
     @app.route("/health")
     def health_check():
@@ -277,6 +304,7 @@ def create_app(config_class=Config) -> Flask:
         return {
             "app_name": app.config.get("APP_NAME", "CapyHSK"),
             "csrf_token": _get_csrf_token(),
+            "features": SettingsService.get_all_features(),
             "mascot_file": mascot_file,
             "favicon_file": favicon_file,
             "favicon_mime": favicon_mime,
@@ -307,5 +335,6 @@ def create_app(config_class=Config) -> Flask:
         db.create_all()
         _auto_migrate_sqlite_schema()
         _ensure_admin_account(app)
+        SettingsService.ensure_defaults()
 
     return app

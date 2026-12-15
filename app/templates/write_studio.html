@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Phòng luyện viết • {{ app_name }}{% endblock %}
+{% block title %}Phòng luyện viết &amp; Đặt câu AI • {{ app_name }}{% endblock %}
 
 {% block extra_head %}
     {% if has_offline_hanzi %}
@@ -11,7 +11,10 @@
 
 {% block content %}
 <div class="studio-topbar">
-    <div><h1><i class="bi bi-vector-pen text-green"></i> Phòng Luyện Viết &amp; Chép Câu</h1><p class="muted-text">Mễ tự cách chuẩn thứ tự nét, viết mù trí nhớ và chấm từng ký tự.</p></div>
+    <div>
+        <h1><i class="bi bi-vector-pen text-green"></i> Phòng Luyện Viết Nét &amp; Tự Đặt Câu AI</h1>
+        <p class="muted-text">Mễ tự cách chuẩn thứ tự nét, tự nghĩ câu dùng từ đang học và để Groq AI chấm ngữ pháp 4 tiêu chí.</p>
+    </div>
     <form method="GET" action="{{ url_for('practice.write_studio') }}" class="inline-select-form">
         <select name="lesson_id" onchange="this.form.submit()">
             <option value="">Tất cả bài học</option>
@@ -46,14 +49,28 @@
             </div>
         </div>
         <div class="example-box" id="exampleBox">
-            <div class="ex-label"><i class="bi bi-book-half"></i> Câu ví dụ luyện chép:</div>
+            <div class="ex-label"><i class="bi bi-book-half"></i> Câu ví dụ tham khảo:</div>
             <div class="ex-zh" id="exampleZh"></div><div class="ex-py" id="examplePy"></div><div class="ex-vi" id="exampleVi"></div>
         </div>
+
+        <!-- CHE DO TU DAT CAU AI CHAM / CHEP CAU MAU -->
         <div class="dictation-box">
-            <label for="dictationInput"><i class="bi bi-keyboard"></i> Gõ lại từ hoặc câu ví dụ (Enter để chấm):</label>
-            <div class="dictation-row"><input type="text" id="dictationInput" placeholder="Gõ chữ Hán..."><button type="button" class="btn-primary-sm" id="checkDictationBtn">Chấm</button></div>
+            <div class="sentence-mode-switch">
+                {% if features.feat_ai_grading %}
+                <button type="button" class="mini-pill active" id="modeAiBtn" onclick="setSentenceCheckMode('ai')"><i class="bi bi-stars"></i> Tự đặt câu (AI chấm ngữ pháp)</button>
+                {% endif %}
+                <button type="button" class="mini-pill {% if not features.feat_ai_grading %}active{% endif %}" id="modeExactBtn" onclick="setSentenceCheckMode('exact')"><i class="bi bi-keyboard"></i> Chép đúng câu mẫu</button>
+            </div>
+            <label for="dictationInput" id="sentenceInputLabel" style="margin-top:8px;">
+                {% if features.feat_ai_grading %}Tự nghĩ 1 câu tiếng Trung chứa từ mục tiêu bên trên (AI sẽ chấm 4 tiêu chí):{% else %}Gõ lại từ hoặc câu ví dụ (Enter để chấm):{% endif %}
+            </label>
+            <div class="dictation-row">
+                <input type="text" id="dictationInput" placeholder="VD: 我喜欢去图书馆看书..." autocomplete="off">
+                <button type="button" class="btn-primary-sm" id="checkDictationBtn">Chấm</button>
+            </div>
             <div class="dictation-feedback" id="dictationFeedback"></div>
         </div>
+
         <div class="studio-nav-row">
             <button type="button" class="btn-outline" id="prevWordBtn"><i class="bi bi-arrow-left"></i> Từ trước</button>
             <button type="button" class="btn-primary" id="nextWordBtn">Từ tiếp <i class="bi bi-arrow-right"></i></button>
@@ -87,11 +104,32 @@
 <script>
 const wordsList = {{ words_json | tojson }};
 const INITIAL_WORD_ID = {{ initial_word_id | tojson }};
+const AI_GRADING_ENABLED = {{ features.feat_ai_grading | tojson }};
 let currentIndex = Math.max(0, wordsList.findIndex(w => w.id === INITIAL_WORD_ID));
 let currentCharIndex = 0, writer = null, mistakesCount = 0, blindMode = false;
+let sentenceMode = AI_GRADING_ENABLED ? "ai" : "exact";
 
 function getChars(s) { return Array.from(s || "").filter(ch => /[\u4e00-\u9fff]/.test(ch)); }
 function getCanvasSize() { return Math.min(260, Math.max(200, Math.floor(window.innerWidth * 0.68))); }
+
+function setSentenceCheckMode(mode) {
+    sentenceMode = (mode === "ai" && AI_GRADING_ENABLED) ? "ai" : "exact";
+    const aiBtn = document.getElementById("modeAiBtn");
+    const exBtn = document.getElementById("modeExactBtn");
+    const lbl = document.getElementById("sentenceInputLabel");
+    const inp = document.getElementById("dictationInput");
+    if (aiBtn) aiBtn.classList.toggle("active", sentenceMode === "ai");
+    if (exBtn) exBtn.classList.toggle("active", sentenceMode === "exact");
+    const w = wordsList[currentIndex];
+    if (sentenceMode === "ai") {
+        lbl.textContent = `Tự nghĩ 1 câu tiếng Trung có chứa “${w.hanzi}” (AI chấm 4 tiêu chí):`;
+        inp.placeholder = `Tự đặt câu với “${w.hanzi}” rồi nhấn Enter...`;
+    } else {
+        lbl.textContent = "Gõ đúng lại từ hoặc câu ví dụ mẫu (Enter để chấm):";
+        inp.placeholder = "Gõ chữ Hán đúng như câu mẫu...";
+    }
+    document.getElementById("dictationFeedback").innerHTML = "";
+}
 
 function setGridStyle(style, btn) {
     const stage = document.getElementById("mizigeStage");
@@ -131,7 +169,7 @@ function renderWord() {
     } else { exBox.style.display = "none"; }
 
     document.getElementById("dictationInput").value = "";
-    document.getElementById("dictationFeedback").innerHTML = "";
+    setSentenceCheckMode(sentenceMode);
 
     const chars = getChars(w.hanzi);
     currentCharIndex = 0;
@@ -149,9 +187,9 @@ function renderWord() {
         };
         tabsEl.appendChild(btn);
     });
-        if (chars.length > 0) mountCharacter(chars[0]);
-        if (isAutoSpeakEnabled()) speakChinese(w.hanzi);
-    }
+    if (chars.length > 0) mountCharacter(chars[0]);
+    if (isAutoSpeakEnabled()) speakChinese(w.hanzi);
+}
 
 function mountCharacter(ch) {
     document.getElementById("hanziTarget").innerHTML = "";
@@ -196,9 +234,77 @@ function startQuizMode() {
     });
 }
 
-function checkDictation() {
-    const val = document.getElementById("dictationInput").value.trim(), w = wordsList[currentIndex], fb = document.getElementById("dictationFeedback");
+function renderAiGradeCard(data) {
+    const s = data.subscores || {};
+    const badgeCls = data.score >= 85 ? "status-active" : (data.score >= 70 ? "lesson-num-chip" : "status-locked");
+    const corrEsc = JSON.stringify(data.corrected_zh || "");
+    return `
+        <div class="ai-grade-card">
+            <div class="ai-grade-head">
+                <span class="status-pill ${badgeCls}">${data.score}/100 • ${data.verdict}</span>
+                <span class="muted-small">${data.cached ? "⚡ Từ bộ nhớ đệm (0 token)" : `${data.model} • ${data.tokens_used} token`}</span>
+            </div>
+            <div class="ai-rubric-grid">
+                <div class="rubric-item"><span>Từ mục tiêu</span><strong>${s.word_usage || 0}/30</strong></div>
+                <div class="rubric-item"><span>Ngữ pháp</span><strong>${s.grammar || 0}/35</strong></div>
+                <div class="rubric-item"><span>Chính tả</span><strong>${s.spelling || 0}/20</strong></div>
+                <div class="rubric-item"><span>Tự nhiên</span><strong>${s.naturalness || 0}/15</strong></div>
+            </div>
+            <p class="ai-fb-text">${data.feedback_vi}</p>
+            ${data.corrected_zh ? `
+            <div class="ai-suggest-box">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <strong class="manage-zh" style="font-size:1.1rem;">${data.corrected_zh}</strong>
+                    <button type="button" class="icon-circle-btn" onclick='speakChinese(${corrEsc})' title="Nghe câu chuẩn"><i class="bi bi-volume-up-fill"></i></button>
+                </div>
+                ${data.corrected_pinyin ? `<div style="color:var(--orange); font-weight:700; font-size:0.84rem;">${data.corrected_pinyin}</div>` : ""}
+                ${data.corrected_vi ? `<div class="muted-small">${data.corrected_vi}</div>` : ""}
+            </div>` : ""}
+        </div>
+    `;
+}
+
+async function checkDictation() {
+    const val = document.getElementById("dictationInput").value.trim();
+    const w = wordsList[currentIndex];
+    const fb = document.getElementById("dictationFeedback");
     if (!val) { fb.textContent = "Hãy gõ chữ Hán trước khi chấm."; return; }
+
+    if (sentenceMode === "ai") {
+        const btn = document.getElementById("checkDictationBtn");
+        if (btn) btn.disabled = true;
+        fb.innerHTML = `<span class="muted-small"><i class="bi bi-hourglass-split"></i> Groq AI đang chấm ngữ pháp 4 tiêu chí...</span>`;
+        try {
+            const res = await fetch("/api/ai/grade-sentence", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ word_id: w.id, sentence: val })
+            });
+            const data = await res.json();
+            if (!data.ok) {
+                playTone("wrong");
+                fb.innerHTML = `<div class="preview-warn-card" style="margin-top:6px;">${data.error || "Không chấm được câu lúc này."}</div>`;
+                return;
+            }
+            fb.innerHTML = renderAiGradeCard(data);
+            playTone(data.score >= 70 ? "complete" : "wrong");
+            if (isAutoSpeakEnabled() && data.corrected_zh) speakChinese(data.corrected_zh);
+            if (data.progress && data.progress.ok) {
+                const p = data.progress;
+                const coinEl = document.getElementById("globalCoins");
+                const xpEl = document.getElementById("sidebarXpMeta");
+                if (coinEl && p.coins !== undefined) coinEl.textContent = p.coins;
+                if (xpEl && p.level !== undefined) xpEl.textContent = `Cấp ${p.level} • ${p.xp} XP`;
+                showXpToast(`+${p.xp_delta} XP • +${p.coins_delta} Xu`);
+            }
+        } catch (_) {
+            fb.innerHTML = `<div class="preview-error-card" style="margin-top:6px;">Lỗi kết nối máy chủ khi gọi AI chấm điểm.</div>`;
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+        return;
+    }
+
     const cleanTarget = (w.example_zh && val.length > w.hanzi.length + 1) ? w.example_zh : w.hanzi;
     const normVal = val.replace(/[。，！？、\s]/g, ""), normTarget = cleanTarget.replace(/[。，！？、\s]/g, "");
     if (normVal === normTarget) {

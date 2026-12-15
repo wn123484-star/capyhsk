@@ -1552,3 +1552,39 @@ body.hide-hanzi .hanzi-node:hover { filter: none; opacity: 1; }
     .big-audio-orb { width: 68px; height: 68px; font-size: 1.65rem; }
     .radio-zh { font-size: 1.28rem; }
 }
+/* PATCH 10: FEATURE TOGGLE GRID & GROQ AI RUBRIC CARD */
+.feature-toggle-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.feature-switch-card {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 12px 14px; border-radius: 14px;
+    background: var(--surface-soft); border: 1px solid var(--border); cursor: pointer;
+    transition: border-color 0.15s;
+}
+.feature-switch-card:hover { border-color: var(--green); }
+.fsc-text { display: flex; flex-direction: column; gap: 3px; }
+.fsc-text strong { font-size: 0.88rem; }
+.toggle-switch-input {
+    width: 44px; height: 24px; accent-color: var(--green); cursor: pointer; flex-shrink: 0;
+}
+
+.sentence-mode-switch { display: flex; gap: 6px; flex-wrap: wrap; }
+.ai-grade-card {
+    margin-top: 10px; padding: 14px; border-radius: 14px;
+    background: var(--surface-soft); border: 1px solid var(--border);
+}
+.ai-grade-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.ai-rubric-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+.rubric-item {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 7px 8px; text-align: center; display: flex; flex-direction: column; gap: 2px;
+}
+.rubric-item span { font-size: 0.7rem; color: var(--text-muted); font-weight: 600; }
+.rubric-item strong { font-size: 0.88rem; color: var(--green-dark); }
+[data-theme="dark"] .rubric-item strong { color: #6ee7b7; }
+.ai-fb-text { margin: 0 0 8px; font-size: 0.88rem; line-height: 1.5; }
+.ai-suggest-box { background: var(--surface); border-radius: 10px; padding: 9px 12px; border-left: 3px solid var(--green); }
+
+@media (max-width: 768px) {
+    .feature-toggle-grid { grid-template-columns: 1fr; }
+    .ai-rubric-grid { grid-template-columns: repeat(2, 1fr); }
+}

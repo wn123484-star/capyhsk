@@ -83,14 +83,14 @@
         </div>
 
         <div class="lesson-hero-btns">
-            <a href="{{ url_for('practice.listen_studio', lesson_id=lesson.id) }}" class="btn-primary"><i class="bi bi-headphones"></i> Nghe bài này</a>
-            <a href="{{ url_for('practice.dictation_studio', lesson_id=lesson.id) }}" class="btn-gold-sm"><i class="bi bi-earbuds"></i> Nghe chép</a>
-            <a href="{{ url_for('practice.write_studio', lesson_id=lesson.id, scope='unmastered') }}" class="btn-light"><i class="bi bi-vector-pen"></i> Viết nét</a>
-            <a href="{{ url_for('practice.sentence_practice', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-puzzle-fill"></i> Ghép câu</a>
-            <a href="{{ url_for('practice.flashcards', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-card-heading"></i> Flashcard</a>
-            <a href="{{ url_for('practice.reflex_game', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-lightning-charge-fill"></i> Phản xạ</a>
-            <a href="{{ url_for('practice.exam_room', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-clipboard2-check-fill"></i> Kiểm tra</a>
-            <a href="{{ url_for('main.lesson_worksheet', lesson_id=lesson.id) }}" target="_blank" class="btn-outline-sm"><i class="bi bi-printer"></i> In phiếu viết</a>
+            {% if features.feat_listen %}<a href="{{ url_for('practice.listen_studio', lesson_id=lesson.id) }}" class="btn-primary"><i class="bi bi-headphones"></i> Nghe bài này</a>{% endif %}
+            {% if features.feat_dictation %}<a href="{{ url_for('practice.dictation_studio', lesson_id=lesson.id) }}" class="btn-gold-sm"><i class="bi bi-earbuds"></i> Nghe chép</a>{% endif %}
+            {% if features.feat_write %}<a href="{{ url_for('practice.write_studio', lesson_id=lesson.id, scope='unmastered') }}" class="btn-light"><i class="bi bi-vector-pen"></i> Viết nét &amp; Đặt câu</a>{% endif %}
+            {% if features.feat_sentences %}<a href="{{ url_for('practice.sentence_practice', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-puzzle-fill"></i> Ghép câu</a>{% endif %}
+            {% if features.feat_flashcards %}<a href="{{ url_for('practice.flashcards', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-card-heading"></i> Flashcard</a>{% endif %}
+            {% if features.feat_game %}<a href="{{ url_for('practice.reflex_game', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-lightning-charge-fill"></i> Phản xạ</a>{% endif %}
+            {% if features.feat_exam %}<a href="{{ url_for('practice.exam_room', lesson_id=lesson.id) }}" class="btn-light"><i class="bi bi-clipboard2-check-fill"></i> Kiểm tra</a>{% endif %}
+            {% if features.feat_worksheet %}<a href="{{ url_for('main.lesson_worksheet', lesson_id=lesson.id) }}" target="_blank" class="btn-outline-sm"><i class="bi bi-printer"></i> In phiếu viết</a>{% endif %}
             <a href="{{ url_for('community.feedback_page', lesson_id=lesson.id) }}" class="btn-outline-sm"><i class="bi bi-flag"></i> Báo lỗi</a>
             {% if current_user.is_authenticated and current_user.is_admin %}
             <a href="{{ url_for('manage.lesson_builder', lesson_id=lesson.id) }}" class="btn-outline-sm"><i class="bi bi-pencil-square"></i> Soạn bài</a>

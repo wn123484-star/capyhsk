@@ -6,9 +6,9 @@
     <div class="art-banner-card">
         <div class="art-decor-glow"></div>
         <div class="art-content">
-            <div class="art-pill"><i class="bi bi-stars"></i> KHÔNG GIAN LUYỆN VIẾT THÔNG MINH</div>
-            <h1>Luyện viết chuẩn nét &amp; ghi nhớ sâu mỗi ngày</h1>
-            <p>Kết hợp ô lưới Mễ tự cách, lịch ôn SRS SM-2, ghép câu chuẩn đề HSK 3 và phản xạ nhanh đồng bộ xuyên suốt tài khoản.</p>
+            <div class="art-pill"><i class="bi bi-stars"></i> KHÔNG GIAN LUYỆN NGHE CHÉP &amp; HSK 3</div>
+            <h1>Nghe chuẩn, viết chắc &amp; tự đặt câu cùng AI</h1>
+            <p>Luyện nghe Google TTS, nghe chép chính tả, luyện nét Mễ tự cách và chấm ngữ pháp câu tự nghĩ mỗi ngày.</p>
             <div class="art-goal-bar">
                 <div class="art-goal-head"><span>Mục tiêu hôm nay</span><strong id="dailyGoalText">{{ stats.today_practiced }} / {{ stats.daily_goal }} lượt</strong></div>
                 <div class="goal-track"><div class="goal-fill" id="dailyGoalFill" style="width: {{ stats.goal_pct }}%"></div></div>
@@ -23,7 +23,6 @@
         <div class="stat-box"><div class="stat-num text-purple">{{ stats.due_count }}</div><div class="stat-lbl">Cần ôn</div></div>
     </div>
 
-    <!-- THE DIEM DANH & CHUOI NGAY HOC THAT -->
     <div class="streak-orange-card">
         <div class="streak-top-row">
             <div class="streak-header"><i class="bi bi-fire"></i> ĐIỂM DANH &amp; CHUỖI NGÀY</div>
@@ -49,13 +48,7 @@
             {% for d in stats.week_days %}
             <div class="day-col" title="{{ d.label }} ({{ d.date_str }}) — {{ 'Đã hoàn thành' if d.done else ('Hôm nay chưa điểm danh' if d.is_today else ('Bỏ lỡ' if d.state == 'missed' else 'Sắp tới')) }}">
                 <div class="day-circle state-{{ d.state }}" {% if d.is_today %}id="todayCheckinDot"{% endif %}>
-                    {% if d.done %}
-                        <i class="bi bi-fire"></i>
-                    {% elif d.is_today %}
-                        <i class="bi bi-plus-lg"></i>
-                    {% elif d.state == 'missed' %}
-                        <i class="bi bi-dash"></i>
-                    {% endif %}
+                    {% if d.done %}<i class="bi bi-fire"></i>{% elif d.is_today %}<i class="bi bi-plus-lg"></i>{% elif d.state == 'missed' %}<i class="bi bi-dash"></i>{% endif %}
                 </div>
                 <span>{{ d.label }}</span>
             </div>
@@ -64,9 +57,10 @@
     </div>
 </section>
 
-<!-- 2 THE HIGHLIGHT TRUNG TAM: LUYEN NGHE & NGHE CHEP -->
+{% if features.feat_listen or features.feat_dictation %}
 <section class="section-block">
     <div class="spotlight-duo-grid">
+        {% if features.feat_listen %}
         <a href="{{ url_for('practice.listen_studio') }}" class="spotlight-card spot-listen">
             <div class="spot-ic"><i class="bi bi-headphones"></i></div>
             <div class="spot-body">
@@ -76,7 +70,9 @@
             </div>
             <span class="spot-go"><i class="bi bi-arrow-right-circle-fill"></i></span>
         </a>
+        {% endif %}
 
+        {% if features.feat_dictation %}
         <a href="{{ url_for('practice.dictation_studio') }}" class="spotlight-card spot-dictation">
             <div class="spot-ic"><i class="bi bi-earbuds"></i></div>
             <div class="spot-body">
@@ -86,8 +82,11 @@
             </div>
             <span class="spot-go"><i class="bi bi-arrow-right-circle-fill"></i></span>
         </a>
+        {% endif %}
     </div>
 </section>
+{% endif %}
+
 <section class="section-block">
     <h2 class="section-title-center">Truy cập nhanh</h2>
     <div class="quick-grid">
@@ -96,33 +95,42 @@
             <div class="quick-info"><strong>Thêm từ</strong><span>Tạo từ vựng cá nhân</span></div>
             <i class="bi bi-arrow-right quick-arrow"></i>
         </button>
+        {% if features.feat_write %}
         <a href="{{ url_for('practice.write_studio', scope='unmastered') }}" class="quick-card">
             <div class="quick-icon bg-purple-soft"><i class="bi bi-vector-pen"></i></div>
-            <div class="quick-info"><strong>Luyện viết nét</strong><span>Ưu tiên từ chưa thuộc</span></div>
+            <div class="quick-info"><strong>Viết nét &amp; Đặt câu AI</strong><span>Tự nghĩ câu, AI chấm ngữ pháp</span></div>
             <i class="bi bi-arrow-right quick-arrow"></i>
         </a>
+        {% endif %}
+        {% if features.feat_exam %}
+        <a href="{{ url_for('practice.exam_room') }}" class="quick-card">
+            <div class="quick-icon bg-orange-soft"><i class="bi bi-clipboard2-check-fill"></i></div>
+            <div class="quick-info"><strong>Thi thử HSK 3</strong><span>Nghe • Đọc • Viết</span></div>
+            <i class="bi bi-arrow-right quick-arrow"></i>
+        </a>
+        {% elif features.feat_sentences %}
         <a href="{{ url_for('practice.sentence_practice') }}" class="quick-card">
             <div class="quick-icon bg-orange-soft"><i class="bi bi-puzzle-fill"></i></div>
             <div class="quick-info"><strong>Ghép câu HSK 3</strong><span>连词成句 &amp; Điền Pinyin</span></div>
             <i class="bi bi-arrow-right quick-arrow"></i>
         </a>
+        {% endif %}
         {% if current_user.is_authenticated and current_user.is_admin %}
         <a href="{{ url_for('manage.index') }}" class="quick-card">
             <div class="quick-icon bg-green-soft"><i class="bi bi-database-fill-gear"></i></div>
             <div class="quick-info"><strong>Quản lý học liệu</strong><span>Khóa học &amp; JSON/CSV</span></div>
             <i class="bi bi-arrow-right quick-arrow"></i>
         </a>
-        {% else %}
-        <a href="{{ url_for('main.analytics') }}" class="quick-card">
-            <div class="quick-icon bg-green-soft"><i class="bi bi-bar-chart-line-fill"></i></div>
-            <div class="quick-info"><strong>Thống kê 7 ngày</strong><span>SRS &amp; từ khó</span></div>
+        {% elif features.feat_history %}
+        <a href="{{ url_for('main.history') }}" class="quick-card">
+            <div class="quick-icon bg-green-soft"><i class="bi bi-calendar3"></i></div>
+            <div class="quick-info"><strong>Lịch sử &amp; Điểm danh</strong><span>Xem câu sai &amp; lịch tháng</span></div>
             <i class="bi bi-arrow-right quick-arrow"></i>
         </a>
         {% endif %}
     </div>
 </section>
 
-<!-- LO TRINH HOC DANG THAC NUOC (WATERFALL) -->
 <section class="section-block">
     <div class="roadmap-eyebrow">LỘ TRÌNH HỌC</div>
     {% if stats.lesson_cards %}
@@ -176,9 +184,17 @@
                         </div>
                     </a>
                     <div class="course-card-footer">
+                        {% if features.feat_dictation %}
+                        <a href="{{ url_for('practice.dictation_studio', lesson_id=ls.id) }}" class="btn-card-write"><i class="bi bi-earbuds"></i> Nghe chép</a>
+                        {% elif features.feat_write %}
                         <a href="{{ url_for('practice.write_studio', lesson_id=ls.id, scope='unmastered') }}" class="btn-card-write"><i class="bi bi-vector-pen"></i> Viết nét</a>
-                        <a href="{{ url_for('practice.sentence_practice', lesson_id=ls.id) }}" class="btn-card-sub" title="Ghép câu"><i class="bi bi-puzzle"></i></a>
-                        <a href="{{ url_for('practice.flashcards', lesson_id=ls.id) }}" class="btn-card-sub"><i class="bi bi-card-heading"></i> Thẻ</a>
+                        {% endif %}
+                        {% if features.feat_listen %}
+                        <a href="{{ url_for('practice.listen_studio', lesson_id=ls.id) }}" class="btn-card-sub" title="Luyện nghe"><i class="bi bi-headphones"></i> Nghe</a>
+                        {% endif %}
+                        {% if features.feat_write %}
+                        <a href="{{ url_for('practice.write_studio', lesson_id=ls.id, scope='unmastered') }}" class="btn-card-sub" title="Viết nét"><i class="bi bi-vector-pen"></i></a>
+                        {% endif %}
                     </div>
                 </article>
                 {% endfor %}
@@ -189,14 +205,10 @@
         <div class="empty-state-hero">
             <div class="empty-visual"><i class="bi bi-journal-code"></i></div>
             <h3>Chưa có lộ trình học nào trong cơ sở dữ liệu</h3>
-            <p>Hệ thống đã sẵn sàng cho Quản trị viên khởi tạo khóa học và nạp bài học thực tế.</p>
-            <div class="empty-actions">
-                {% if current_user.is_authenticated and current_user.is_admin %}
-                <a href="{{ url_for('manage.index') }}" class="btn-primary"><i class="bi bi-database-fill-gear"></i> Mở Quản lý học liệu</a>
-                {% elif not current_user.is_authenticated %}
-                <a href="{{ url_for('auth.login') }}" class="btn-primary"><i class="bi bi-box-arrow-in-right"></i> Đăng nhập</a>
-                {% endif %}
-            </div>
+            <p>Quản trị viên có thể khởi tạo khóa học và nạp bài học JSON trong mục Quản lý học liệu.</p>
+            {% if current_user.is_authenticated and current_user.is_admin %}
+            <div class="empty-actions"><a href="{{ url_for('manage.index') }}" class="btn-primary"><i class="bi bi-database-fill-gear"></i> Mở Quản lý học liệu</a></div>
+            {% endif %}
         </div>
     {% endif %}
 </section>
@@ -220,7 +232,6 @@
             </form>
             {% else %}
             <p class="muted-text">Chưa có bài học nào. Quản trị viên cần tạo ít nhất 1 bài học trước.</p>
-            {% if current_user.is_admin %}<a href="{{ url_for('manage.index') }}" class="btn-primary full-width">Mở Quản lý học liệu</a>{% endif %}
             {% endif %}
         {% else %}
         <p class="muted-text">Vui lòng đăng nhập để thêm từ vựng cá nhân.</p>
