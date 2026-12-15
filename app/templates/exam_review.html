@@ -38,7 +38,7 @@
         </div>
         <div class="vocab-actions">
             {% if item.hanzi_hint %}
-            <button type="button" class="icon-circle-btn" onclick="speakChinese({{ item.hanzi_hint | tojson }})"><i class="bi bi-volume-up-fill"></i></button>
+            <button type="button" class="icon-circle-btn" onclick='speakChinese({{ item.hanzi_hint | tojson }})'><i class="bi bi-volume-up-fill"></i></button>
             {% endif %}
             {% if item.word_id and features.feat_write %}
             <a href="{{ url_for('practice.write_studio', word_id=item.word_id) }}" class="btn-outline-sm">Viết lại</a>

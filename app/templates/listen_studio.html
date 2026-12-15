@@ -292,10 +292,10 @@ function nextListenQuestion() {
             <span class="counter-pill">Đúng: ${lqScore} / ${lqTotal}</span>
         </div>
         <div class="audio-stage-box" style="padding:10px 0 16px;">
-            <button type="button" class="big-audio-orb" onclick='speakChinese(${JSON.stringify(audioText)})' title="Nghe lại"><i class="bi bi-volume-up-fill"></i></button>
+            <button type="button" class="big-audio-orb" onclick="speakChinese(${jsAttr(audioText)})" title="Nghe lại"><i class="bi bi-volume-up-fill"></i></button>
             <div style="display:flex; gap:8px; margin-top:10px;">
-                <button type="button" class="btn-outline-sm" onclick='speakChineseAsync(${JSON.stringify(audioText)}, 0.75)'>🐢 Nghe chậm 0.75x</button>
-                <button type="button" class="btn-outline-sm" onclick='speakChinese(${JSON.stringify(lqCur.text_zh)})'>🔊 Nghe riêng từ</button>
+                <button type="button" class="btn-outline-sm" onclick="speakChineseAsync(${jsAttr(audioText)}, 0.75)">🐢 Nghe chậm 0.75x</button>
+                <button type="button" class="btn-outline-sm" onclick="speakChinese(${jsAttr(lqCur.text_zh)})">🔊 Nghe riêng từ</button>
             </div>
         </div>
         <div class="game-options" id="lqOpts"></div>
@@ -362,7 +362,7 @@ function renderListenDialogues() {
             <div class="dialogue-list">
                 ${sec.lines.map((ln, lIdx) => `
                     <div class="dialogue-row-card listen-blind-line" id="lLine-${sIdx}-${lIdx}">
-                        <button type="button" class="icon-circle-btn" onclick='speakChinese(${JSON.stringify(ln.text_zh)})' title="Nghe câu này"><i class="bi bi-volume-up-fill"></i></button>
+                        <button type="button" class="icon-circle-btn" onclick="speakChinese(${jsAttr(ln.text_zh)})" title="Nghe câu này"><i class="bi bi-volume-up-fill"></i></button>
                         <div class="dialogue-body" onclick="this.parentElement.classList.toggle('revealed')" style="cursor:pointer;">
                             <div class="muted-small"><strong>${ln.speaker || ("Câu " + (lIdx + 1))}</strong> • Chạm để hé lộ phụ đề</div>
                             <div class="dialogue-zh manage-zh blind-reveal-target">${ln.text_zh}</div>

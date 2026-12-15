@@ -177,11 +177,11 @@
                                 {% if u.id != current_user.id %}
                                 <form method="POST" action="{{ url_for('admin.toggle_role', user_id=u.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn" title="Đổi quyền"><i class="bi bi-person-up"></i></button></form>
                                 <form method="POST" action="{{ url_for('admin.toggle_active', user_id=u.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn" title="{{ 'Khóa' if u.is_active else 'Mở' }}"><i class="bi {{ 'bi-lock-fill' if u.is_active else 'bi-unlock-fill' }}"></i></button></form>
-                                <button type="button" class="icon-circle-btn" onclick="openResetPwModal({{ u.id }}, {{ u.email | tojson }})" title="Đổi mật khẩu"><i class="bi bi-key"></i></button>
+                                <button type="button" class="icon-circle-btn" onclick='openResetPwModal({{ u.id }}, {{ u.email | tojson }})' title="Đổi mật khẩu"><i class="bi bi-key"></i></button>
                                 {% if u.has_google %}
-                                <form method="POST" action="{{ url_for('admin.admin_unlink_google', user_id=u.id) }}" onsubmit="return confirm('Gỡ Google cho {{ u.email }}?');"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn" title="Gỡ Google"><i class="bi bi-google"></i></button></form>
+                                <form method="POST" action="{{ url_for('admin.admin_unlink_google', user_id=u.id) }}" onsubmit='return confirm({{ ("Gỡ Google cho " ~ u.email ~ "?") | tojson }});'><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn" title="Gỡ Google"><i class="bi bi-google"></i></button></form>
                                 {% endif %}
-                                <form method="POST" action="{{ url_for('admin.delete_user', user_id=u.id) }}" onsubmit="return confirm('Xóa tài khoản {{ u.email }}?');"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa"><i class="bi bi-trash3"></i></button></form>
+                                <form method="POST" action="{{ url_for('admin.delete_user', user_id=u.id) }}" onsubmit='return confirm({{ ("Xóa tài khoản " ~ u.email ~ "?") | tojson }});'><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa"><i class="bi bi-trash3"></i></button></form>
                                 {% endif %}
                             </div>
                         </td>
@@ -347,7 +347,7 @@ function renderGroqPool(poolInfo) {
                     <button type="button" class="icon-circle-btn" onclick="testSingleGroqKey(${k.id}, this)" title="Kiểm tra riêng Key này">
                         <i class="bi bi-heart-pulse-fill text-blue"></i>
                     </button>
-                    <button type="button" class="icon-circle-btn" onclick='renameGroqKeyAjax(${k.id}, ${JSON.stringify(k.label)})' title="Đổi nhãn Key">
+                    <button type="button" class="icon-circle-btn" onclick="renameGroqKeyAjax(${k.id}, ${jsAttr(k.label)})" title="Đổi nhãn Key">
                         <i class="bi bi-pencil-square"></i>
                     </button>
                     ${(k.cooling || k.errors > 0 || !k.enabled) ? `
@@ -357,7 +357,7 @@ function renderGroqPool(poolInfo) {
                     <button type="button" class="icon-circle-btn" onclick="toggleGroqKeyAjax(${k.id}, this)" title="${k.enabled ? "Tạm tắt Key" : "Bật lại Key"}">
                         <i class="bi ${k.enabled ? "bi-pause-fill" : "bi-play-fill text-green"}"></i>
                     </button>
-                    <button type="button" class="icon-circle-btn danger-ic" onclick='deleteGroqKeyAjax(${k.id}, ${JSON.stringify(k.label)}, this)' title="Xóa Key">
+                    <button type="button" class="icon-circle-btn danger-ic" onclick="deleteGroqKeyAjax(${k.id}, ${jsAttr(k.label)}, this)" title="Xóa Key">
                         <i class="bi bi-trash3"></i>
                     </button>
                 </div>

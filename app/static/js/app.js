@@ -7,6 +7,10 @@ function escapeHtml(str) {
         .replace(/'/g, "&#39;");
 }
 
+function jsAttr(val) {
+    return escapeHtml(JSON.stringify(val === null || val === undefined ? "" : val));
+}
+
 function lcsDiffHtml(userStr, targetStr) {
     const a = Array.from(userStr || "");
     const b = Array.from(targetStr || "");

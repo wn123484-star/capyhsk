@@ -80,7 +80,7 @@ def run_qa_suite() -> int:
         guest_client = app.test_client()
 
         print("=" * 78)
-        print("  CAPYHSK AUTOMATED QA BOT - KIEM THU TOAN DIEN 41 KICH BAN (V13)")
+        print("  CAPYHSK AUTOMATED QA BOT - KIEM THU TOAN DIEN 42 KICH BAN (V14)")
         print("=" * 78)
 
         try:
@@ -458,6 +458,14 @@ def run_qa_suite() -> int:
             )
             r_fav.close()
             check("41. Dong bo 100% Logo & Favicon dung chung mascot-logo.png (bo favicon.svg)", logo_ok, f"fav_ct={r_fav.content_type}")
+
+            bad_onclicks = []
+            for p in (ROOT / "app" / "templates").rglob("*.html"):
+                t_html = p.read_text(encoding="utf-8", errors="ignore")
+                for ln_no, ln_txt in enumerate(t_html.splitlines(), 1):
+                    if re.search(r'onclick="[^"]*(\|\s*tojson|JSON\.stringify)', ln_txt) or re.search(r"onclick='[^']*JSON\.stringify", ln_txt):
+                        bad_onclicks.append(f"{p.relative_to(ROOT)}:{ln_no}")
+            check("42. Khong con loi xung dot ngoac kep onclick + tojson/JSON.stringify", len(bad_onclicks) == 0, f"bad={bad_onclicks}")
             exit_code = 0 if failed == 0 else 1
         finally:
             with app.app_context():

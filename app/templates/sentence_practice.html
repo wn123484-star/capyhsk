@@ -97,7 +97,7 @@ function renderExercise() {
             </div>
             <div class="dictation-feedback" id="sentFeedback" style="margin-top:12px;"></div>
             <div class="studio-nav-row">
-                <button type="button" class="btn-outline" onclick="speakChinese(${JSON.stringify(item.full_zh)})"><i class="bi bi-volume-up-fill"></i> Nghe cả câu</button>
+                <button type="button" class="btn-outline" onclick="speakChinese(${jsAttr(item.full_zh)})"><i class="bi bi-volume-up-fill"></i> Nghe cả câu</button>
                 <button type="button" class="btn-primary" onclick="nextSentence()">Câu tiếp <i class="bi bi-arrow-right"></i></button>
             </div>
         `;

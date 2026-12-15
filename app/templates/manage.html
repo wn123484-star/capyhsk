@@ -41,7 +41,7 @@
                     </button>
                 </form>
                 <button type="button" class="icon-circle-btn" onclick='openEditCourseModal({{ {"id": c.id, "title": c.title, "language": c.language, "level_label": c.level_label, "description": c.description or ""} | tojson }})' title="Sửa khóa học"><i class="bi bi-pencil-square"></i></button>
-                <form method="POST" action="{{ url_for('manage.delete_course', course_id=c.id) }}" onsubmit="return confirm('Xóa khóa học {{ c.title }}?');">
+                <form method="POST" action="{{ url_for('manage.delete_course', course_id=c.id) }}" onsubmit='return confirm({{ ("Xóa khóa học " ~ c.title ~ "?") | tojson }});'>
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="icon-circle-btn danger-ic"><i class="bi bi-trash3"></i></button>
                 </form>

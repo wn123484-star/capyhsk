@@ -41,7 +41,7 @@
             <span class="cat-mini-tag">Độ khó {{ lesson.difficulty }}/5</span>
             {% if not lesson.is_published %}<span class="status-pill status-locked">Đang ẩn</span>{% endif %}
         </div>
-        <h1 class="zh-heading hanzi-node" onclick="speakChinese({{ lesson.title_zh | tojson }})" style="cursor:pointer;" title="Nhấn để nghe tiêu đề">
+        <h1 class="zh-heading hanzi-node" onclick='speakChinese({{ lesson.title_zh | tojson }})' style="cursor:pointer;" title="Nhấn để nghe tiêu đề">
             {{ lesson.title_zh }} <i class="bi bi-volume-up-fill" style="font-size:1rem; color:var(--green);"></i>
         </h1>
         <p class="py-sub">
@@ -140,10 +140,10 @@
     <div class="word-list-grid" id="lessonWordList">
         {% for w in words %}
         {% set prog = progress_map.get(w.id) %}
-        {% set can_edit = current_user.is_authenticated and (current_user.is_admin or w.owner_user_id == current_user.id) %}
+        {% set can_edit = current_user.is_authenticated and (current_user.is_admin or (w.is_custom and w.owner_user_id == current_user.id)) %}
         <div class="vocab-row-card vocab-rich-card" data-search="{{ (w.hanzi ~ ' ' ~ w.pinyin ~ ' ' ~ w.meaning_vi)|lower }}">
             <div class="vocab-main">
-                <div class="vocab-hanzi hanzi-node" onclick="speakChinese({{ w.hanzi | tojson }})" style="cursor:pointer;" title="Nhấn để nghe">{{ w.hanzi }}</div>
+                <div class="vocab-hanzi hanzi-node" onclick='speakChinese({{ w.hanzi | tojson }})' style="cursor:pointer;" title="Nhấn để nghe">{{ w.hanzi }}</div>
                 <div class="vocab-body-col">
                     <div class="vocab-py">
                         <span class="pinyin-node">{{ w.pinyin }}</span>
@@ -164,7 +164,7 @@
                     <div class="vocab-ex-pill">
                         <div class="vocab-ex-top">
                             <span class="hanzi-node">{{ w.example_zh }}</span>
-                            <button type="button" class="link-xs-btn" onclick="speakChinese({{ w.example_zh | tojson }})" title="Nghe câu ví dụ"><i class="bi bi-volume-up-fill"></i></button>
+                            <button type="button" class="link-xs-btn" onclick='speakChinese({{ w.example_zh | tojson }})' title="Nghe câu ví dụ"><i class="bi bi-volume-up-fill"></i></button>
                         </div>
                         <small>
                             <span class="pinyin-node">{{ w.example_pinyin }}</span>
@@ -177,12 +177,14 @@
             </div>
             <div class="vocab-actions">
                 <button type="button" class="icon-circle-btn bookmark-btn {% if prog and prog.is_bookmarked %}bookmarked{% endif %}" onclick="toggleWordBookmark({{ w.id }}, this)" title="Đánh dấu từ khó"><i class="bi {{ 'bi-star-fill' if (prog and prog.is_bookmarked) else 'bi-star' }}"></i></button>
-                <button type="button" class="icon-circle-btn" onclick="speakChinese({{ w.hanzi | tojson }})" title="Đọc từ"><i class="bi bi-volume-up-fill"></i></button>
-                <button type="button" class="icon-circle-btn" onclick="openQuickStrokeModal({{ w.hanzi | tojson }}, {{ w.pinyin | tojson }}, {{ w.meaning_vi | tojson }})" title="Xem hoạt họa thứ tự nét ngay tại đây"><i class="bi bi-brush-fill"></i></button>
+                <button type="button" class="icon-circle-btn" onclick='speakChinese({{ w.hanzi | tojson }})' title="Đọc từ"><i class="bi bi-volume-up-fill"></i></button>
+                <button type="button" class="icon-circle-btn" onclick='openQuickStrokeModal({{ w.hanzi | tojson }}, {{ w.pinyin | tojson }}, {{ w.meaning_vi | tojson }})' title="Xem hoạt họa thứ tự nét ngay tại đây"><i class="bi bi-brush-fill"></i></button>
+                {% if features.feat_write %}
                 <a href="{{ url_for('practice.write_studio', lesson_id=lesson.id, word_id=w.id) }}" class="btn-primary-sm"><i class="bi bi-vector-pen"></i> Viết</a>
+                {% endif %}
                 {% if can_edit %}
                 <button type="button" class="icon-circle-btn" onclick='openEditWordModal({{ {"id": w.id, "hanzi": w.hanzi, "pinyin": w.pinyin, "meaning_vi": w.meaning_vi, "pos": w.pos, "components": w.components or "", "usage_note": w.usage_note or "", "example_zh": w.example_zh, "example_pinyin": w.example_pinyin, "example_vi": w.example_vi, "writing_tip": w.writing_tip or ""} | tojson }})' title="Sửa từ"><i class="bi bi-pencil-square"></i></button>
-                <form method="POST" action="{{ url_for('main.delete_word', word_id=w.id) }}" onsubmit="return confirm('Xóa từ {{ w.hanzi }}?');" style="display:inline;"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa từ"><i class="bi bi-trash3"></i></button></form>
+                <form method="POST" action="{{ url_for('main.delete_word', word_id=w.id) }}" onsubmit='return confirm({{ ("Xóa từ " ~ w.hanzi ~ "?") | tojson }});' style="display:inline;"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit" class="icon-circle-btn danger-ic" title="Xóa từ"><i class="bi bi-trash3"></i></button></form>
                 {% endif %}
             </div>
         </div>
@@ -217,7 +219,7 @@
                         {% if ex.pinyin %}<div class="ex-py pinyin-node">{{ ex.pinyin }}</div>{% endif %}
                         {% if ex.vi %}<div class="ex-vi meaning-node">{{ ex.vi }}</div>{% endif %}
                     </div>
-                    <button type="button" class="icon-circle-btn" onclick="speakChinese({{ ex.zh | tojson }})" title="Nghe câu ví dụ"><i class="bi bi-volume-up-fill"></i></button>
+                    <button type="button" class="icon-circle-btn" onclick='speakChinese({{ ex.zh | tojson }})' title="Nghe câu ví dụ"><i class="bi bi-volume-up-fill"></i></button>
                 </div>
                 {% endfor %}
             </div>
@@ -275,7 +277,7 @@
                         {% if d.line_pinyin %}<div class="dialogue-py pinyin-node">{{ d.line_pinyin }}</div>{% endif %}
                         {% if d.line_vi %}<div class="dialogue-vi meaning-node">{{ d.line_vi }}</div>{% endif %}
                     </div>
-                    <button type="button" class="icon-circle-btn" onclick="speakChinese({{ d.line_zh | tojson }})" title="Đọc câu này"><i class="bi bi-volume-up-fill"></i></button>
+                    <button type="button" class="icon-circle-btn" onclick='speakChinese({{ d.line_zh | tojson }})' title="Đọc câu này"><i class="bi bi-volume-up-fill"></i></button>
                 </div>
                 {% endfor %}
             </div>
@@ -431,7 +433,7 @@ async function playScene(sceneId) {
 }
 
 function openQuickStrokeModal(hanzi, pinyin, meaning) {
-    document.getElementById("qsWordMeta").innerHTML = `<strong style="font-size:1.2rem;">${hanzi}</strong> <span style="color:var(--orange);font-weight:700;">${pinyin}</span> — ${meaning}`;
+    document.getElementById("qsWordMeta").innerHTML = `<strong style="font-size:1.2rem;">${escapeHtml(hanzi)}</strong> <span style="color:var(--orange);font-weight:700;">${escapeHtml(pinyin)}</span> — ${escapeHtml(meaning)}`;
     const chars = Array.from(hanzi || "").filter(c => /[\u4e00-\u9fff]/.test(c));
     const tabs = document.getElementById("qsCharTabs");
     tabs.innerHTML = "";

@@ -237,7 +237,7 @@ function startQuizMode() {
 function renderAiGradeCard(data) {
     const s = data.subscores || {};
     const badgeCls = data.score >= 85 ? "status-active" : (data.score >= 70 ? "lesson-num-chip" : "status-locked");
-    const corrEsc = JSON.stringify(data.corrected_zh || "");
+    const corrAttr = jsAttr(data.corrected_zh || "");
     return `
         <div class="ai-grade-card">
             <div class="ai-grade-head">
@@ -255,7 +255,7 @@ function renderAiGradeCard(data) {
             <div class="ai-suggest-box">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
                     <strong class="manage-zh" style="font-size:1.1rem;">${escapeHtml(data.corrected_zh)}</strong>
-                    <button type="button" class="icon-circle-btn" onclick='speakChinese(${corrEsc})' title="Nghe câu chuẩn"><i class="bi bi-volume-up-fill"></i></button>
+                    <button type="button" class="icon-circle-btn" onclick="speakChinese(${corrAttr})" title="Nghe câu chuẩn"><i class="bi bi-volume-up-fill"></i></button>
                 </div>
                 ${data.corrected_pinyin ? `<div style="color:var(--orange); font-weight:700; font-size:0.84rem;">${escapeHtml(data.corrected_pinyin)}</div>` : ""}
                 ${data.corrected_vi ? `<div class="muted-small">${escapeHtml(data.corrected_vi)}</div>` : ""}
