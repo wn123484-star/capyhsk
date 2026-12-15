@@ -39,7 +39,7 @@
             {% if lesson.course %}<span class="cat-mini-tag">{{ lesson.course.title }}</span>{% endif %}
             <span class="cat-mini-tag"><i class="bi bi-clock"></i> ~{{ lesson.estimated_minutes or 25 }} phút</span>
             <span class="cat-mini-tag">Độ khó {{ lesson.difficulty }}/5</span>
-            {% if not lesson.is_published %}<span class="status-pill status-locked">Đang ẩn</span>{% endif %}
+            {% if not lesson.is_published %}<span class="status-pill status-locked">Đang ẩn</span>{% elif lesson.course and not lesson.course.is_published %}<span class="status-pill status-locked">Khóa cha đang ẩn</span>{% endif %}
         </div>
         <h1 class="zh-heading hanzi-node" onclick='speakChinese({{ lesson.title_zh | tojson }})' style="cursor:pointer;" title="Nhấn để nghe tiêu đề">
             {{ lesson.title_zh }} <i class="bi bi-volume-up-fill" style="font-size:1rem; color:var(--green);"></i>

@@ -30,7 +30,10 @@
     <article class="vocapy-course-card waterfall-card accent-lv-{{ ls.difficulty }}">
         <a href="{{ url_for('main.lesson_detail', lesson_id=ls.id) }}" class="course-card-main">
             <div class="course-card-top">
-                <span class="lesson-num-chip">Bài {{ ls.lesson_number }}</span>
+                <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                    <span class="lesson-num-chip">Bài {{ ls.lesson_number }}</span>
+                    {% if not ls.is_published %}<span class="status-pill status-locked">Đang ẩn</span>{% elif ls.course and not ls.course.is_published %}<span class="status-pill status-locked">Khóa cha ẩn</span>{% endif %}
+                </div>
                 <span class="progress-mini-chip">{{ item.progress_pct }}%</span>
             </div>
             <h4 class="course-title">{{ ls.title_zh }}</h4>

@@ -412,6 +412,8 @@ function openEditCourseModal(data) {
     document.getElementById("ecLanguage").value = data.language || "";
     document.getElementById("ecLevel").value = data.level_label || "";
     document.getElementById("ecDesc").value = data.description || "";
+    const ecPub = document.getElementById("ecPublished");
+    if (ecPub) ecPub.checked = data.is_published !== false;
     openModal("editCourseModal");
 }
 
@@ -426,6 +428,8 @@ function openEditLessonModal(data) {
     document.getElementById("elTitleVi").value = data.title_vi || "";
     document.getElementById("elCategory").value = data.category || "";
     document.getElementById("elGrammar").value = data.grammar_focus || "";
+    const elPub = document.getElementById("elPublished");
+    if (elPub) elPub.checked = data.is_published !== false;
     openModal("editLessonModal");
 }
 

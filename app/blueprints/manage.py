@@ -18,6 +18,11 @@ def index():
     courses = Course.query.order_by(Course.sort_order.asc(), Course.id.asc()).all()
     lessons = Lesson.query.order_by(Lesson.course_id.asc(), Lesson.lesson_number.asc()).all()
     word_counts = StudyService.get_lesson_word_counts()
+    hidden_courses_count = sum(1 for c in courses if not c.is_published)
+    public_lessons_count = sum(
+        1 for ls in lessons if ls.is_published and (not ls.course or ls.course.is_published)
+    )
+    hidden_lessons_count = len(lessons) - public_lessons_count
     return render_template(
         "manage.html",
         courses=courses,
@@ -25,7 +30,30 @@ def index():
         word_counts=word_counts,
         words_count=sum(word_counts.values()),
         empty_lessons_count=sum(1 for ls in lessons if word_counts.get(ls.id, 0) == 0),
+        hidden_courses_count=hidden_courses_count,
+        public_lessons_count=public_lessons_count,
+        hidden_lessons_count=hidden_lessons_count,
     )
+
+
+@manage_bp.route("/publish-all", methods=["POST"])
+@login_required
+@admin_required
+def publish_all_content():
+    courses_changed = Course.query.filter(Course.is_published.is_(False)).update({"is_published": True}, synchronize_session=False)
+    lessons_changed = Lesson.query.filter(Lesson.is_published.is_(False)).update({"is_published": True}, synchronize_session=False)
+    AuditService.log(
+        current_user,
+        "PUBLISH_ALL",
+        target=f"+{courses_changed} khóa / +{lessons_changed} bài",
+        detail="Bật công khai toàn bộ khóa học và bài học cho học viên",
+    )
+    db.session.commit()
+    flash(
+        f"Đã bật công khai toàn bộ học liệu ({courses_changed} khóa và {lessons_changed} bài vừa chuyển sang Công khai)!",
+        "success",
+    )
+    return redirect(url_for("manage.index"))
 
 
 @manage_bp.route("/courses/create", methods=["POST"])
@@ -75,6 +103,8 @@ def edit_course(course_id: int):
     course.language = (request.form.get("language") or course.language).strip()
     course.level_label = (request.form.get("level_label") or course.level_label).strip()
     course.description = (request.form.get("description") or "").strip()
+    if "has_publish_field" in request.form:
+        course.is_published = request.form.get("is_published") == "on"
     db.session.commit()
     flash(f"Đã cập nhật khóa học '{course.title}'.", "success")
     return redirect(url_for("manage.index"))
@@ -154,6 +184,8 @@ def edit_lesson(lesson_id: int):
     ls.category = (request.form.get("category") or ls.category).strip()
     ls.difficulty = min(5, max(1, request.form.get("difficulty", type=int) or ls.difficulty))
     ls.description = (request.form.get("description") or "").strip()
+    if "has_publish_field" in request.form:
+        ls.is_published = request.form.get("is_published") == "on"
     db.session.commit()
     flash(f"Đã cập nhật thông tin Bài {ls.lesson_number}.", "success")
     return redirect(request.referrer or url_for("manage.index"))

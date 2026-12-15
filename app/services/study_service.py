@@ -20,6 +20,21 @@ from app.models.community import PracticeLog, ExamAttempt
 from app.utils.time_utils import utc_now_naive, vn_today
 
 
+def _parse_bool_flag(raw, default: bool = True) -> bool:
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return bool(raw)
+    if isinstance(raw, str):
+        low = raw.strip().lower()
+        if not low:
+            return default
+        return low in ("1", "true", "yes", "on")
+    return bool(raw)
+
+
 def _normalize_objectives(raw) -> str:
     if isinstance(raw, list):
         cleaned = [str(x).strip() for x in raw if str(x).strip()]
@@ -180,7 +195,7 @@ class StudyService:
         if lesson_id:
             query = query.filter(VocabWord.lesson_id == lesson_id)
         if not include_hidden:
-            query = query.filter(Lesson.is_published.is_(True), or_(Lesson.course_id.is_(None), Course.is_published.is_(True)))
+            query = query.filter(Lesson.is_published.is_(True), or_(Course.id.is_(None), Course.is_published.is_(True)))
         if user_id:
             query = query.filter(or_(VocabWord.is_custom.is_(False), VocabWord.owner_user_id == user_id))
         else:
@@ -1286,20 +1301,29 @@ class StudyService:
             "dialogues_total": 0,
         }
         seen_new_courses: set[str] = set()
+        warned_hidden_courses: set[int] = set()
         lessons_preview: list[dict] = []
 
         for entry in entries:
             code = str(entry.get("course_code") or "").strip().upper()
             cid = default_course_id
+            target_course = None
             if code:
                 existing_course = Course.query.filter_by(code=code).first()
                 if existing_course:
                     cid = existing_course.id
+                    target_course = existing_course
                 else:
                     cid = None
                     if code not in seen_new_courses:
                         seen_new_courses.add(code)
                         stats["courses_new"] += 1
+            elif cid:
+                target_course = db.session.get(Course, cid)
+
+            if target_course and not target_course.is_published and target_course.id not in warned_hidden_courses:
+                warned_hidden_courses.add(target_course.id)
+                warnings.append(f"Khóa học đích '{target_course.title}' đang ở trạng thái ẨN — học viên sẽ chưa thấy bài nạp vào cho đến khi bạn bật công khai khóa này.")
 
             lnum = int(entry["lesson_number"])
             existing_ls = Lesson.query.filter_by(course_id=cid, lesson_number=lnum).first() if (cid is not None or not code) else None
@@ -1353,11 +1377,15 @@ class StudyService:
 
         conflict_mode = conflict_mode if conflict_mode in ("update", "skip", "replace") else "update"
         created_courses = created_lessons = updated_lessons = created_words = updated_words = created_grammar = created_dialogues = 0
+        hidden_target_courses: list[str] = []
+        result_ok = False
+        result_msg = ""
 
         try:
             for entry in entries:
                 code = str(entry.get("course_code") or "").strip().upper()
                 cid = default_course_id
+                target_course = None
                 if code:
                     course = Course.query.filter_by(code=code).first()
                     if not course:
@@ -1373,9 +1401,17 @@ class StudyService:
                         db.session.flush()
                         created_courses += 1
                     cid = course.id
+                    target_course = course
+                elif cid:
+                    target_course = db.session.get(Course, cid)
+
+                if target_course and not target_course.is_published and target_course.title not in hidden_target_courses:
+                    hidden_target_courses.append(target_course.title)
 
                 lnum = int(entry["lesson_number"])
                 ls = Lesson.query.filter_by(course_id=cid, lesson_number=lnum).first()
+                entry_has_pub = "is_published" in entry and entry.get("is_published") is not None
+                entry_pub_val = _parse_bool_flag(entry.get("is_published"), default=True)
                 if not ls:
                     ls = Lesson(
                         course_id=cid,
@@ -1390,7 +1426,7 @@ class StudyService:
                         objectives=_normalize_objectives(entry.get("objectives")),
                         cultural_note=str(entry.get("cultural_note") or "").strip(),
                         estimated_minutes=max(5, int(entry.get("estimated_minutes") or 25)),
-                        is_published=bool(entry.get("is_published", True)),
+                        is_published=entry_pub_val,
                         owner_user_id=user.id,
                     )
                     db.session.add(ls)
@@ -1417,6 +1453,8 @@ class StudyService:
                         ls.cultural_note = str(entry["cultural_note"]).strip()
                     if entry.get("estimated_minutes"):
                         ls.estimated_minutes = max(5, int(entry["estimated_minutes"]))
+                    if entry_has_pub:
+                        ls.is_published = entry_pub_val
                     updated_lessons += 1
 
                 words_in = entry.get("words")
@@ -1543,13 +1581,21 @@ class StudyService:
                         created_dialogues += 1
 
             db.session.commit()
-            return (
-                True,
-                f"Nạp hoàn tất: +{created_courses} khóa, +{created_lessons} bài mới ({updated_lessons} cập nhật), +{created_words} từ mới ({updated_words} cập nhật), +{created_grammar} ngữ pháp, +{created_dialogues} câu bài khóa.",
+            warn_note = (
+                f" Lưu ý: Khóa học {', '.join(hidden_target_courses)} đang ẨN, hãy bật công khai để học viên thấy bài."
+                if hidden_target_courses
+                else ""
+            )
+            result_ok = True
+            result_msg = (
+                f"Nạp hoàn tất: +{created_courses} khóa, +{created_lessons} bài mới ({updated_lessons} cập nhật), "
+                f"+{created_words} từ mới ({updated_words} cập nhật), +{created_grammar} ngữ pháp, +{created_dialogues} câu bài khóa.{warn_note}"
             )
         except Exception as exc:
             db.session.rollback()
-            return False, f"Lỗi khi ghi vào cơ sở dữ liệu: {exc}"
+            result_ok = False
+            result_msg = f"Lỗi khi ghi vào cơ sở dữ liệu: {exc}"
+        return result_ok, result_msg
 
     @staticmethod
     def export_data(user: User) -> dict:

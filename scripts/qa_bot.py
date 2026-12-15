@@ -60,7 +60,7 @@ def run_qa_suite() -> int:
         from app.config import Config
         from app.extensions import db
         from app.models.user import User
-        from app.models.curriculum import Lesson, VocabWord, UserWordProgress
+        from app.models.curriculum import Course, Lesson, VocabWord, UserWordProgress
         from app.models.community import Feedback, PracticeLog, AdminAuditLog, GroqApiKey, AiGradeCache
         from app.services.auth_service import AuthService
         from app.services.settings_service import SettingsService
@@ -80,7 +80,7 @@ def run_qa_suite() -> int:
         guest_client = app.test_client()
 
         print("=" * 78)
-        print("  CAPYHSK AUTOMATED QA BOT - KIEM THU TOAN DIEN 42 KICH BAN (V14)")
+        print("  CAPYHSK AUTOMATED QA BOT - KIEM THU TOAN DIEN 45 KICH BAN (V15)")
         print("=" * 78)
 
         try:
@@ -466,6 +466,42 @@ def run_qa_suite() -> int:
                     if re.search(r'onclick="[^"]*(\|\s*tojson|JSON\.stringify)', ln_txt) or re.search(r"onclick='[^']*JSON\.stringify", ln_txt):
                         bad_onclicks.append(f"{p.relative_to(ROOT)}:{ln_no}")
             check("42. Khong con loi xung dot ngoac kep onclick + tojson/JSON.stringify", len(bad_onclicks) == 0, f"bad={bad_onclicks}")
+
+            with app.app_context():
+                c_qa = Course.query.filter_by(code="QA-HSK3").first()
+                c_qa_id = c_qa.id if c_qa else 0
+            admin_client.post(f"/manage/courses/{c_qa_id}/toggle-publish", data={"csrf_token": admin_csrf}, follow_redirects=True)
+            stu_hidden_home = user_client.get("/").get_data(as_text=True)
+            adm_manage_warn = admin_client.get("/manage/").get_data(as_text=True)
+            adm_home_badge = admin_client.get("/").get_data(as_text=True)
+            r_pub_all = admin_client.post("/manage/publish-all", data={"csrf_token": admin_csrf}, follow_redirects=True)
+            stu_restored_home = user_client.get("/").get_data(as_text=True)
+            check(
+                "43. Khoa cha an -> canh bao ro cho Admin & nut Cong khai tat ca khoi phuc hoc vien",
+                "Chưa có lộ trình học nào" in stu_hidden_home
+                and "Khóa cha đang ẩn" in adm_manage_warn
+                and "Khóa cha ẩn" in adm_home_badge
+                and r_pub_all.status_code == 200
+                and "别忘了把空调关了" in stu_restored_home,
+            )
+
+            with app.app_context():
+                from app.services.study_service import StudyService
+                ls_pub_obj = db.session.get(Lesson, ls_pub_id)
+                ls_pub_obj.course_id = None
+                db.session.commit()
+                vis_words_no_course = StudyService.get_visible_words(stu_id, lesson_id=ls_pub_id, include_hidden=False)
+            check("44. Bai hoc khong gan khoa (hoac khoa mo coi) van tra du tu vung cho hoc vien", len(vis_words_no_course) >= 5)
+
+            null_pub_payload = {
+                "course": {"code": "QA-NULL", "title": "QA Null Pub"},
+                "lessons": [{"lesson_number": 99, "title_zh": "测试九十九", "title_vi": "Bài 99", "is_published": None, "words": [{"hanzi": "测试", "pinyin": "cèshì", "meaning_vi": "kiểm thử"}]}],
+            }
+            admin_client.post("/manage/import", data={"csrf_token": admin_csrf, "format": "json", "conflict_mode": "update", "raw_data": json.dumps(null_pub_payload)}, follow_redirects=True)
+            with app.app_context():
+                ls99 = Lesson.query.filter_by(lesson_number=99).first()
+                ls99_pub = bool(ls99 and ls99.is_published)
+            check("45. Import JSON voi is_published=null mac dinh cong khai (True) cho hoc vien", ls99_pub)
             exit_code = 0 if failed == 0 else 1
         finally:
             with app.app_context():
